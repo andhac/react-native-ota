@@ -26,7 +26,8 @@ class BundleVerifier(
       )
     }
 
-    if (!PathGuard.isUnderAllowedRoot(request.bundleFile, request.allowedRoot)) {
+    val bundleFile = PathGuard.resolveUnderRoot(request.bundleFile, request.allowedRoot)
+    if (bundleFile == null) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.PATH_UNSAFE,
         expectedSha256Hex = expectedHash,
@@ -34,7 +35,6 @@ class BundleVerifier(
       )
     }
 
-    val bundleFile = request.bundleFile
     if (!bundleFile.exists()) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.BUNDLE_MISSING,
@@ -43,7 +43,7 @@ class BundleVerifier(
       )
     }
 
-    if (!bundleFile.isFile) {
+    if (!SafeFiles.isRegularFile(bundleFile)) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.BUNDLE_UNREADABLE,
         expectedSha256Hex = expectedHash,
@@ -125,21 +125,27 @@ class BundleVerifier(
     runningRuntimeVersion: String? = null,
     signatureBase64: String? = null,
   ): VerificationResult {
-    if (!PathGuard.isUnderAllowedRoot(slotDirectory, allowedRoot)) {
+    val slot = PathGuard.resolveUnderRoot(slotDirectory, allowedRoot)
+    if (slot == null) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.PATH_UNSAFE,
         message = "Slot directory is outside allowed root",
       )
     }
 
-    if (!slotDirectory.isDirectory) {
+    if (!slot.isDirectory) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.BUNDLE_MISSING,
         message = "Slot directory does not exist",
       )
     }
 
-    val manifestFile = File(slotDirectory, OtaPaths.MANIFEST_FILE_NAME)
+    val manifestFile =
+      PathGuard.resolveUnderRoot(File(slot, OtaPaths.MANIFEST_FILE_NAME), slot)
+        ?: return VerificationResult.rejected(
+          reason = VerificationFailureReason.PATH_UNSAFE,
+          message = "manifest.json escapes the slot",
+        )
     val (parsed, parseFailure) = parseManifest(manifestFile)
     if (parseFailure != null) {
       return parseFailure
@@ -154,9 +160,15 @@ class BundleVerifier(
       )
     }
 
-    val signatureFile = File(slotDirectory, "${OtaPaths.MANIFEST_FILE_NAME}.sig")
+    val signatureFile =
+      PathGuard.resolveUnderRoot(File(slot, "${OtaPaths.MANIFEST_FILE_NAME}.sig"), slot)
+        ?: return VerificationResult.rejected(
+          reason = VerificationFailureReason.PATH_UNSAFE,
+          expectedSha256Hex = manifest.bundleSha256Hex,
+          message = "Detached signature escapes the slot",
+        )
     val sigEncoded = signatureBase64 ?: readSignatureSidecar(signatureFile)
-    if (sigEncoded.isNullOrBlank()) {
+    if (sigEncoded.isNullOrEmpty()) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.SIGNATURE_MISSING,
         expectedSha256Hex = manifest.bundleSha256Hex,
@@ -183,7 +195,7 @@ class BundleVerifier(
 
     runningRuntimeVersion?.let { running ->
       val manifestRuntime = manifest.runtimeVersion
-      if (manifestRuntime != null && manifestRuntime != running) {
+      if (manifestRuntime != running) {
         return VerificationResult.rejected(
           reason = VerificationFailureReason.RUNTIME_MISMATCH,
           expectedSha256Hex = manifest.bundleSha256Hex,
@@ -192,13 +204,13 @@ class BundleVerifier(
       }
     }
 
-    val bundleFile = File(slotDirectory, OtaPaths.BUNDLE_FILE_NAME)
+    val bundleFile = File(slot, OtaPaths.BUNDLE_FILE_NAME)
     val bundleResult =
       verify(
         VerificationRequest(
           bundleFile = bundleFile,
           expectedSha256Hex = manifest.bundleSha256Hex,
-          allowedRoot = allowedRoot,
+          allowedRoot = slot,
         ),
       )
     if (!bundleResult.isVerified) {
@@ -206,8 +218,8 @@ class BundleVerifier(
     }
 
     for (asset in manifest.assets) {
-      val assetFile = File(slotDirectory, asset.relativePath)
-      if (!PathGuard.isUnderAllowedRoot(assetFile, slotDirectory)) {
+      val assetFile = File(slot, asset.relativePath)
+      if (PathGuard.resolveUnderRoot(assetFile, slot) == null) {
         return VerificationResult.rejected(
           reason = VerificationFailureReason.PATH_UNSAFE,
           expectedSha256Hex = asset.sha256Hex,
@@ -219,7 +231,7 @@ class BundleVerifier(
           VerificationRequest(
             bundleFile = assetFile,
             expectedSha256Hex = asset.sha256Hex,
-            allowedRoot = slotDirectory,
+            allowedRoot = slot,
           ),
         )
       if (!assetResult.isVerified) {
@@ -249,11 +261,33 @@ class BundleVerifier(
     expectedHash: String,
     sizeBytes: Long,
   ): VerificationResult? {
-    val manifestFile = request.manifestFile ?: return null
-    val hasSigInput =
-      request.detachedSignatureBase64 != null || request.trustedPublicKeys.isNotEmpty()
-    if (!hasSigInput) {
+    val wantsSignedManifest =
+      request.manifestFile != null ||
+        request.detachedSignatureBase64 != null ||
+        request.trustedPublicKeys.isNotEmpty()
+    if (!wantsSignedManifest) {
       return null
+    }
+
+    val requested =
+      request.manifestFile
+        ?: return VerificationResult.rejected(
+          reason = VerificationFailureReason.MANIFEST_MISSING,
+          expectedSha256Hex = expectedHash,
+          bundleSizeBytes = sizeBytes,
+        )
+    val manifestFile = PathGuard.resolveUnderRoot(requested, request.allowedRoot)
+    val signatureFile =
+      manifestFile?.let {
+        PathGuard.resolveUnderRoot(File(it.parentFile, "${it.name}.sig"), request.allowedRoot)
+      }
+    if (manifestFile == null || signatureFile == null) {
+      return VerificationResult.rejected(
+        reason = VerificationFailureReason.PATH_UNSAFE,
+        expectedSha256Hex = expectedHash,
+        bundleSizeBytes = sizeBytes,
+        message = "Manifest or signature path is outside allowed root",
+      )
     }
 
     if (!manifestFile.isFile) {
@@ -264,7 +298,6 @@ class BundleVerifier(
       )
     }
 
-    val signatureFile = File(manifestFile.parentFile, "${manifestFile.name}.sig")
     val (parsed, parseFailure) = parseManifest(manifestFile)
     if (parseFailure != null) {
       return parseFailure.copy(
@@ -293,7 +326,7 @@ class BundleVerifier(
     }
 
     val sigEncoded = request.detachedSignatureBase64 ?: readSignatureSidecar(signatureFile)
-    if (sigEncoded.isNullOrBlank()) {
+    if (sigEncoded.isNullOrEmpty()) {
       return VerificationResult.rejected(
         reason = VerificationFailureReason.SIGNATURE_MISSING,
         expectedSha256Hex = expectedHash,
@@ -320,7 +353,7 @@ class BundleVerifier(
 
     request.runningRuntimeVersion?.let { running ->
       val manifestRuntime = manifest.runtimeVersion
-      if (manifestRuntime != null && manifestRuntime != running) {
+      if (manifestRuntime != running) {
         return VerificationResult.rejected(
           reason = VerificationFailureReason.RUNTIME_MISMATCH,
           expectedSha256Hex = expectedHash,
@@ -335,7 +368,7 @@ class BundleVerifier(
 
   private fun hashFile(file: File): ByteArray? =
     try {
-      file.inputStream().use { input ->
+      SafeFiles.open(file).use { input ->
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(chunkSizeBytes)
         while (true) {
@@ -353,10 +386,12 @@ class BundleVerifier(
 
   private fun readSignatureSidecar(signatureFile: File): String? {
     return try {
-      if (!signatureFile.isFile) {
+      if (!SafeFiles.isRegularFile(signatureFile)) {
         null
       } else {
-        signatureFile.readText().trim().takeIf { it.isNotEmpty() }
+        String(SafeFiles.readBytes(signatureFile), Charsets.UTF_8)
+          .trim { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
+          .takeIf { it.isNotEmpty() }
       }
     } catch (_: Exception) {
       null

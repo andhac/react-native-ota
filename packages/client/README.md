@@ -4,8 +4,8 @@ The device-plane npm library: TypeScript SDK + Android (Kotlin) + iOS (Swift) na
 
 ## Status
 
-**MS1–MS4 complete:** Store + Resolver + Watchdog + Rollback Engine + Bundle Verifier.  
-No RN host hooks, Downloader, Update Manager, or JS API yet.
+Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine and Bundle Verifier.  
+Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, Downloader, Update Manager, JS API.
 
 ## Docs
 

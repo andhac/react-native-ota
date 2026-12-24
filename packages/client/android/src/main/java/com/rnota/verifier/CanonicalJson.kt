@@ -5,13 +5,28 @@ package com.rnota.verifier
  *
  * Rules (both platforms must match byte-for-byte):
  * - UTF-8, no BOM, no insignificant whitespace
- * - Object keys sorted lexicographically (Unicode code-point order)
+ * - Object keys sorted by Unicode code point (not UTF-16 code unit)
+ * - No Unicode normalization: strings are encoded exactly as parsed
  * - Array element order preserved
- * - Strings escaped per RFC 8259
- * - Numbers: JSON number tokens as parsed (no leading-zero padding)
+ * - Strings: `"`, `\\` and U+0000..U+001F escaped, everything else literal
+ * - Numbers: tokens exactly as parsed
  * - Booleans: lowercase `true` / `false`; null: `null`
  */
 internal object CanonicalJson {
+  private val codePointOrder =
+    Comparator<String> { a, b ->
+      var i = 0
+      while (i < a.length && i < b.length) {
+        val left = a.codePointAt(i)
+        val right = b.codePointAt(i)
+        if (left != right) {
+          return@Comparator left.compareTo(right)
+        }
+        i += Character.charCount(left)
+      }
+      a.length.compareTo(b.length)
+    }
+
   fun encode(value: JsonValue): ByteArray =
     encodeValue(value).toByteArray(Charsets.UTF_8)
 
@@ -30,7 +45,7 @@ internal object CanonicalJson {
       return "{}"
     }
     val body =
-      entries.keys.sorted().joinToString(",") { key ->
+      entries.keys.sortedWith(codePointOrder).joinToString(",") { key ->
         "${encodeString(key)}:${encodeValue(entries.getValue(key))}"
       }
     return "{$body}"

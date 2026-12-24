@@ -11,6 +11,9 @@ internal object HexUtils {
     return trimmed.lowercase()
   }
 
+  /** For signed manifest values: no surrounding whitespace is tolerated. */
+  fun exactSha256Hex(raw: String): String? = if (HEX_REGEX.matches(raw)) raw.lowercase() else null
+
   fun bytesToHex(bytes: ByteArray): String =
     buildString(bytes.size * 2) {
       for (b in bytes) {

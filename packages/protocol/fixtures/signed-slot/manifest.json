@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "runtimeVersion": "0.82.1-hermes",
+  "bundle": { "sha256": "6dd49acb6f7690915624f927a011600d443e796e19a480d4d45b09254279a4ae", "file": "bundle.hbc" },
+  "assets": [ { "path": "assets\/icon..png", "sha256": "fd7b5f753c7d8fbacd6c07e189b1b59f9e0e4daae7e56ada0731f958e33cdb9f" } ],
+  "metadata": { "😀": "\ud83d\ude00", "": "line1\r\nline2", "é": "é" }
+}

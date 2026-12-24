@@ -26,4 +26,8 @@ dependencies {
 
 tasks.test {
   useJUnit()
+  // Golden vectors shared with the Swift tests.
+  val fixtures = file("../../protocol/fixtures")
+  inputs.dir(fixtures)
+  systemProperty("rnota.fixtures", fixtures.absolutePath)
 }

@@ -9,3 +9,4 @@ package-lock.json
 android/**/build
 ios/Pods
 CHANGELOG.md
+packages/protocol/fixtures
