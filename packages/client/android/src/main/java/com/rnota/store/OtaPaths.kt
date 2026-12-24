@@ -16,7 +16,7 @@ object OtaPaths {
   const val ASSETS_DIR_NAME: String = "assets"
 
   /** Highest schemaVersion this binary understands (docs/specs/state-json.md). */
-  const val SUPPORTED_SCHEMA_VERSION: Int = 1
+  const val SUPPORTED_SCHEMA_VERSION: Int = 2
 
   /** slot-id: `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` */
   val SLOT_ID_REGEX: Regex = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

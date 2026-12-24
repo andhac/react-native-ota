@@ -39,7 +39,8 @@ apply(target):
   saveState({                         // state.json
     activeSlot: target,
     pendingSlot: null,
-    previousSlot: null
+    previousSlot: null,
+    rejectedReleases: …               // plus the failed release, if the watchdog asked
   })
   // failed slot files remain on disk (unreferenced)
   watchdog.reset()                    // boot.json, clears the recorded target
@@ -69,6 +70,20 @@ Each row has a fault-injection test on both platforms (`RollbackRetryTest`, `Rol
 The engine still writes only through Bundle Store and Boot Watchdog APIs.
 
 ---
+
+## Rejected releases
+
+When the watchdog requires a rollback, the failed release's manifest payload hash is added to
+`rejectedReleases` in the same `state.json` write that moves the pointers, so it is never staged
+again under this binary ([state-json.md](../../../docs/specs/state-json.md)).
+
+- The hash is recorded in `slotReleases` when the release is staged. A rollback reads nothing from
+  the slot, so a damaged or missing manifest makes no difference.
+- With no recorded hash, the rollback goes ahead and rejects nothing.
+- Only the slot named in `boot.json` (`bootSlot`) is rejected.
+- An explicit retreat rejects nothing. If the watchdog already requires a rollback at that moment,
+  the release has failed and is rejected.
+- A false rollback is undone by publishing again: a new `sequence` gives a new hash.
 
 ## Unreadable `state.json`
 

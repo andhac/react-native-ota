@@ -54,13 +54,15 @@ public final class BundleStore: @unchecked Sendable {
   public func saveState(_ state: BundleState) throws {
     try withLock {
       try ensureLayout()
-      let normalized = BundleState(
-        schemaVersion: config.supportedSchemaVersion,
-        installedBinaryVersion: state.installedBinaryVersion ?? config.installedBinaryVersion,
-        activeSlot: OtaStateCodec.sanitizeSlotId(state.activeSlot),
-        pendingSlot: OtaStateCodec.sanitizeSlotId(state.pendingSlot),
-        previousSlot: OtaStateCodec.sanitizeSlotId(state.previousSlot)
-      )
+      var normalized = state
+      normalized.schemaVersion = config.supportedSchemaVersion
+      normalized.installedBinaryVersion = state.installedBinaryVersion ?? config.installedBinaryVersion
+      normalized.activeSlot = OtaStateCodec.sanitizeSlotId(state.activeSlot)
+      normalized.pendingSlot = OtaStateCodec.sanitizeSlotId(state.pendingSlot)
+      normalized.previousSlot = OtaStateCodec.sanitizeSlotId(state.previousSlot)
+      normalized.highestStagedSequence = OtaStateCodec.sanitizeSequence(state.highestStagedSequence)
+      normalized.rejectedReleases = OtaStateCodec.sanitizeRejected(state.rejectedReleases)
+      normalized.slotReleases = OtaStateCodec.sanitizeSlotReleases(state.slotReleases)
       try writeStateLocked(normalized)
       cachedState = normalized
     }
@@ -129,7 +131,8 @@ public final class BundleStore: @unchecked Sendable {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
       }
-      let next = try reloadLocked().withActive(slotId)
+      var next = try reloadLocked()
+      next.activeSlot = slotId
       try writeStateLocked(next)
       cachedState = next
     }
@@ -141,7 +144,8 @@ public final class BundleStore: @unchecked Sendable {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
       }
-      let next = try reloadLocked().withPending(slotId)
+      var next = try reloadLocked()
+      next.pendingSlot = slotId
       try writeStateLocked(next)
       cachedState = next
     }
@@ -151,13 +155,50 @@ public final class BundleStore: @unchecked Sendable {
     try setPendingSlot(nil)
   }
 
+  /// Stages a verified release: the pending pointer, the sequence mark and the release hash go
+  /// into one atomic write. Refuses a rolled-back release, a `sequence` that is not higher than
+  /// every one staged before, and the slot that is active or previous.
+  ///
+  /// `manifestSha256Hex` is the SHA-256 of the signed manifest payload. A watchdog rollback
+  /// records it from `state.json`, so it never has to read the slot.
+  public func stagePendingRelease(_ slotId: String, sequence: Int64, manifestSha256Hex: String) throws {
+    try withLock {
+      try requireValidSlotId(slotId)
+      guard OtaStateCodec.sanitizeSequence(sequence) != nil else {
+        throw BundleStoreException.invalidRelease("Sequence is out of range: \(sequence)")
+      }
+      guard OtaStateCodec.isReleaseHash(manifestSha256Hex) else {
+        throw BundleStoreException.invalidRelease("Manifest hash is not a lowercase SHA-256")
+      }
+      try requireCommittedSlot(slotId)
+      var next = try reloadLocked()
+      if next.rejectedReleases.contains(manifestSha256Hex) {
+        throw BundleStoreException.releaseRejected(slotId)
+      }
+      if let highest = next.highestStagedSequence, sequence <= highest {
+        throw BundleStoreException.staleSequence(sequence, highestStaged: highest)
+      }
+      if slotId == next.activeSlot || slotId == next.previousSlot {
+        throw BundleStoreException.slotInUse(slotId)
+      }
+      // Only a slot that can still run needs its hash; this also drops a replaced pending release.
+      next.slotReleases = next.slotReleases.filter { $0.key == next.activeSlot || $0.key == next.previousSlot }
+      next.slotReleases[slotId] = manifestSha256Hex
+      next.pendingSlot = slotId
+      next.highestStagedSequence = sequence
+      try writeStateLocked(next)
+      cachedState = next
+    }
+  }
+
   public func setPreviousSlot(_ slotId: String?) throws {
     try withLock {
       if let slotId {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
       }
-      let next = try reloadLocked().withPrevious(slotId)
+      var next = try reloadLocked()
+      next.previousSlot = slotId
       try writeStateLocked(next)
       cachedState = next
     }
@@ -269,13 +310,9 @@ public final class BundleStore: @unchecked Sendable {
       recovered != base ||
       recovered.schemaVersion != config.supportedSchemaVersion
 
-    let toPersist = BundleState(
-      schemaVersion: config.supportedSchemaVersion,
-      installedBinaryVersion: recovered.installedBinaryVersion ?? config.installedBinaryVersion,
-      activeSlot: recovered.activeSlot,
-      pendingSlot: recovered.pendingSlot,
-      previousSlot: recovered.previousSlot
-    )
+    var toPersist = recovered
+    toPersist.schemaVersion = config.supportedSchemaVersion
+    toPersist.installedBinaryVersion = recovered.installedBinaryVersion ?? config.installedBinaryVersion
 
     if needsRewrite {
       try writeStateLocked(toPersist)
@@ -302,13 +339,11 @@ public final class BundleStore: @unchecked Sendable {
       guard let sanitized = OtaStateCodec.sanitizeSlotId(id) else { return nil }
       return isCommittedLocked(sanitized) ? sanitized : nil
     }
-    return BundleState(
-      schemaVersion: state.schemaVersion,
-      installedBinaryVersion: state.installedBinaryVersion,
-      activeSlot: resolve(state.activeSlot),
-      pendingSlot: resolve(state.pendingSlot),
-      previousSlot: resolve(state.previousSlot)
-    )
+    var sanitized = state
+    sanitized.activeSlot = resolve(state.activeSlot)
+    sanitized.pendingSlot = resolve(state.pendingSlot)
+    sanitized.previousSlot = resolve(state.previousSlot)
+    return sanitized
   }
 
   private func writeStateLocked(_ state: BundleState) throws {
@@ -350,37 +385,5 @@ public final class BundleStore: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
     return try body()
-  }
-}
-
-private extension BundleState {
-  func withActive(_ id: String?) -> BundleState {
-    BundleState(
-      schemaVersion: schemaVersion,
-      installedBinaryVersion: installedBinaryVersion,
-      activeSlot: id,
-      pendingSlot: pendingSlot,
-      previousSlot: previousSlot
-    )
-  }
-
-  func withPending(_ id: String?) -> BundleState {
-    BundleState(
-      schemaVersion: schemaVersion,
-      installedBinaryVersion: installedBinaryVersion,
-      activeSlot: activeSlot,
-      pendingSlot: id,
-      previousSlot: previousSlot
-    )
-  }
-
-  func withPrevious(_ id: String?) -> BundleState {
-    BundleState(
-      schemaVersion: schemaVersion,
-      installedBinaryVersion: installedBinaryVersion,
-      activeSlot: activeSlot,
-      pendingSlot: pendingSlot,
-      previousSlot: id
-    )
   }
 }

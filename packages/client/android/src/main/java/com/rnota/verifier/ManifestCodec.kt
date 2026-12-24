@@ -2,6 +2,7 @@ package com.rnota.verifier
 
 import com.rnota.store.OtaPaths
 import java.io.File
+import java.security.MessageDigest
 import java.text.Normalizer
 
 /** Every field is covered by the signature. */
@@ -18,7 +19,11 @@ internal data class ParsedManifest(
   val assets: List<AssetEntry>,
   /** Ed25519 signing payload — canonical JSON bytes (not raw file bytes). */
   val signingPayloadBytes: ByteArray,
-)
+) {
+  /** Identifies the signed content, however the manifest text was formatted. */
+  val payloadSha256Hex: String
+    get() = HexUtils.bytesToHex(MessageDigest.getInstance("SHA-256").digest(signingPayloadBytes))
+}
 
 internal data class AssetEntry(
   val relativePath: String,

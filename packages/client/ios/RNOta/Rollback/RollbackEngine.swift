@@ -4,6 +4,9 @@ import Foundation
 /// Never deletes slots or runs GC. Uses only Bundle Store APIs for `state.json`. Every call throws
 /// when that file exists but cannot be read: an unreadable state must not be mistaken for one that
 /// is already rolled back.
+///
+/// A release the watchdog condemned is added to the rejected list in the same `state.json` write
+/// that moves the pointers. An explicit retreat rejects nothing.
 public final class RollbackEngine: @unchecked Sendable {
   private let store: BundleStore
   private let watchdog: BootWatchdog
@@ -133,12 +136,19 @@ public final class RollbackEngine: @unchecked Sendable {
   private func applyDecision(plan: TargetPlan, trigger: RollbackReason) throws -> RollbackResult {
     let before = try store.readStateStrict()
     let from = before.activeSlot
+    let rejected = try rejectedAfter(before)
     let already =
       before.activeSlot == plan.toSlotId &&
       before.pendingSlot == nil &&
       before.previousSlot == nil
 
     if already {
+      // The failed slot can be gone from state.json while the pointers are already at the target.
+      if rejected != before.rejectedReleases {
+        var next = before
+        next.rejectedReleases = rejected
+        try store.saveState(next)
+      }
       // Still clear watchdog if it was asking for rollback or a transition is unacknowledged.
       if try watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != nil {
         _ = try watchdog.reset()
@@ -158,15 +168,13 @@ public final class RollbackEngine: @unchecked Sendable {
     // does not decide again.
     try watchdog.beginRollback(targetSlotId: plan.toSlotId)
 
-    try store.saveState(
-      BundleState(
-        schemaVersion: before.schemaVersion,
-        installedBinaryVersion: before.installedBinaryVersion,
-        activeSlot: plan.toSlotId,
-        pendingSlot: nil,
-        previousSlot: nil
-      )
-    )
+    // Single atomic state.json replace. The failed slot stays on disk, unreferenced.
+    var next = before
+    next.activeSlot = plan.toSlotId
+    next.pendingSlot = nil
+    next.previousSlot = nil
+    next.rejectedReleases = rejected
+    try store.saveState(next)
     _ = try watchdog.reset()
 
     let reason: RollbackReason
@@ -187,6 +195,17 @@ public final class RollbackEngine: @unchecked Sendable {
       activeSlotAfter: plan.toSlotId,
       pendingCleared: true
     )
+  }
+
+  /// The rejected list to store with this transition. Uses only what `state.json` recorded at
+  /// staging time; with no record, the rollback goes ahead and rejects nothing. Only the slot the
+  /// watchdog names is rejected: after an interrupted rollback the active slot is the good one.
+  private func rejectedAfter(_ state: BundleState) throws -> [String] {
+    guard try watchdog.requiresRollback() else { return state.rejectedReleases }
+    guard let failed = try watchdog.currentState().bootSlot, let hash = state.slotReleases[failed], !state.rejectedReleases.contains(hash) else {
+      return state.rejectedReleases
+    }
+    return OtaStateCodec.sanitizeRejected(state.rejectedReleases + [hash])
   }
 
   private func noOp(decision: RollbackDecision, reason: RollbackReason, state: BundleState) -> RollbackResult {

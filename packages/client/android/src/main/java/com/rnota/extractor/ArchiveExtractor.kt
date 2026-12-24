@@ -1,6 +1,7 @@
 package com.rnota.extractor
 
 import com.rnota.store.OtaPaths
+import com.rnota.store.usableBytes
 import com.rnota.verifier.ParsedManifest
 import com.rnota.verifier.PathGuard
 import com.rnota.verifier.SafeFiles
@@ -49,11 +50,6 @@ internal data class ExtractionConfig(
   /** Null when the platform cannot say, which does not block unpacking. */
   val freeSpace: (File) -> Long? = ::usableBytes,
 )
-
-private fun usableBytes(directory: File): Long? {
-  val existing = generateSequence(directory.absoluteFile) { it.parentFile }.firstOrNull { it.exists() } ?: return null
-  return if (existing.totalSpace <= 0L) null else existing.usableSpace
-}
 
 /**
  * Unpacks a package into a new directory: exactly the files the signed manifest lists, or nothing.

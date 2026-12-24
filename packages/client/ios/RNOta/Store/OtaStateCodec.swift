@@ -2,6 +2,12 @@ import Foundation
 
 /// Encode / decode `state.json` with stable key order.
 public enum OtaStateCodec {
+  /// Bound on ``BundleState/rejectedReleases``; the oldest is dropped first.
+  public static let maxRejectedReleases = 20
+
+  /// The largest integer that is exact in Kotlin, Swift and JavaScript.
+  public static let maxSequence: Int64 = (1 << 53) - 1
+
   public static func encode(_ state: BundleState) -> Data {
     var parts: [String] = []
     parts.append("\"schemaVersion\":\(state.schemaVersion)")
@@ -9,6 +15,14 @@ public enum OtaStateCodec {
     parts.append("\"activeSlot\":\(jsonStringOrNull(state.activeSlot))")
     parts.append("\"pendingSlot\":\(jsonStringOrNull(state.pendingSlot))")
     parts.append("\"previousSlot\":\(jsonStringOrNull(state.previousSlot))")
+    parts.append("\"highestStagedSequence\":\(state.highestStagedSequence.map(String.init) ?? "null")")
+    let rejected = state.rejectedReleases.joined(separator: ",")
+    parts.append("\"rejectedReleases\":\(jsonStringOrNull(rejected.isEmpty ? nil : rejected))")
+    // Sorted, so both platforms write the same bytes.
+    let releases = state.slotReleases.sorted { $0.key < $1.key }
+      .map { "\($0.key)=\($0.value)" }
+      .joined(separator: ",")
+    parts.append("\"slotReleases\":\(jsonStringOrNull(releases.isEmpty ? nil : releases))")
     let body = "{" + parts.joined(separator: ",") + "}\n"
     return Data(body.utf8)
   }
@@ -29,8 +43,44 @@ public enum OtaStateCodec {
       installedBinaryVersion: nullableString(root, "installedBinaryVersion"),
       activeSlot: sanitizeSlotId(nullableString(root, "activeSlot")),
       pendingSlot: sanitizeSlotId(nullableString(root, "pendingSlot")),
-      previousSlot: sanitizeSlotId(nullableString(root, "previousSlot"))
+      previousSlot: sanitizeSlotId(nullableString(root, "previousSlot")),
+      highestStagedSequence: sanitizeSequence(nullableString(root, "highestStagedSequence").flatMap { Int64($0) }),
+      rejectedReleases: sanitizeRejected(listItems(nullableString(root, "rejectedReleases"))),
+      slotReleases: sanitizeSlotReleases(pairs(listItems(nullableString(root, "slotReleases"))))
     )
+  }
+
+  /// A SHA-256 in the only form stored: 64 lowercase hex characters.
+  public static func isReleaseHash(_ hash: String) -> Bool {
+    hash.utf8.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+  }
+
+  public static func sanitizeSequence(_ sequence: Int64?) -> Int64? {
+    guard let sequence, (1...maxSequence).contains(sequence) else { return nil }
+    return sequence
+  }
+
+  public static func sanitizeRejected(_ hashes: [String]) -> [String] {
+    var seen = Set<String>()
+    let valid = hashes.filter { isReleaseHash($0) && seen.insert($0).inserted }
+    return Array(valid.suffix(maxRejectedReleases))
+  }
+
+  public static func sanitizeSlotReleases(_ releases: [String: String]) -> [String: String] {
+    releases.filter { isValidSlotId($0.key) && isReleaseHash($0.value) }
+  }
+
+  private static func listItems(_ joined: String?) -> [String] {
+    joined?.split(separator: ",").map(String.init) ?? []
+  }
+
+  private static func pairs(_ items: [String]) -> [String: String] {
+    var result: [String: String] = [:]
+    for item in items {
+      let parts = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+      if parts.count == 2 { result[String(parts[0])] = String(parts[1]) }
+    }
+    return result
   }
 
   public static func isValidSlotId(_ slotId: String) -> Bool {

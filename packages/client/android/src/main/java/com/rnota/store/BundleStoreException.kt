@@ -28,6 +28,19 @@ sealed class BundleStoreException(
     val slotId: String,
   ) : BundleStoreException("Slot is referenced by state and cannot be deleted: $slotId")
 
+  class InvalidRelease(
+    message: String,
+  ) : BundleStoreException(message)
+
+  class ReleaseRejected(
+    val slotId: String,
+  ) : BundleStoreException("Release was rolled back on this binary: $slotId")
+
+  class StaleSequence(
+    val sequence: Long,
+    val highestStaged: Long,
+  ) : BundleStoreException("Sequence $sequence is not higher than the last staged $highestStaged")
+
   class DiskFull(
     cause: Throwable? = null,
   ) : BundleStoreException("Disk full while writing OTA store", cause)

@@ -17,6 +17,10 @@ write `manifest.json` and its signature and run `verifySlot`.
 A zip with one entry per file: `bundle.hbc` and each asset path from the manifest, as UTF-8.
 It holds no `manifest.json` and no directory entries.
 
+No file may be empty. The manifest requires every size to be positive, so a release with a
+zero-byte asset is rejected as `MANIFEST_INVALID`. The publishing tool has to refuse an empty
+file and name it.
+
 | Allowed                           | Rejected                                         |
 | --------------------------------- | ------------------------------------------------ |
 | stored or deflate                 | other methods, encryption, zip64, multiple disks |

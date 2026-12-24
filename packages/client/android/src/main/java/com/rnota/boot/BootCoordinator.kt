@@ -4,6 +4,7 @@ import com.rnota.resolver.BundleResolution
 import com.rnota.resolver.BundleResolver
 import com.rnota.resolver.ResolutionReason
 import com.rnota.rollback.RollbackEngine
+import com.rnota.store.BundleState
 import com.rnota.store.BundleStore
 import com.rnota.watchdog.BootStateUnreadableException
 import com.rnota.watchdog.BootWatchdog
@@ -80,14 +81,8 @@ class BootCoordinator(
     }
     // Watchdog first: if the process dies in between, the version still differs next launch.
     watchdog.reset(forgetConfirmed = true)
-    store.saveState(
-      state.copy(
-        installedBinaryVersion = current,
-        activeSlot = null,
-        pendingSlot = null,
-        previousSlot = null,
-      ),
-    )
+    // A new binary starts clean: no slots, no sequence mark, no rejected releases.
+    store.saveState(BundleState(installedBinaryVersion = current))
   }
 
   private fun promotePending() {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Deterministic encoding of the manifest signing payload. Must match `CanonicalJson.kt`.
@@ -78,6 +79,11 @@ struct ParsedManifest: Equatable {
   let bundleSizeBytes: Int64
   let assets: [AssetEntry]
   let signingPayloadBytes: Data
+
+  /// Identifies the signed content, however the manifest text was formatted.
+  var payloadSha256Hex: String {
+    SHA256.hash(data: signingPayloadBytes).map { String(format: "%02x", $0) }.joined()
+  }
 }
 
 enum ManifestParseResult: Equatable {

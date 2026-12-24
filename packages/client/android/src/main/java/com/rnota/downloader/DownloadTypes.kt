@@ -1,6 +1,7 @@
 package com.rnota.downloader
 
 import com.rnota.store.FileIo
+import com.rnota.store.usableBytes
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -47,12 +48,6 @@ data class DownloadConfig(
     require(connectTimeoutMillis > 0 && idleTimeoutMillis > 0) { "timeouts must be positive" }
     require(maxPackageSize > 0 && freeSpaceReserve >= 0) { "invalid size limits" }
   }
-}
-
-private fun usableBytes(directory: File): Long? {
-  val existing = generateSequence(directory) { it.parentFile }.firstOrNull { it.exists() } ?: return null
-  // Both getters answer 0 on error; a zero total tells that apart from a full disk.
-  return if (existing.totalSpace > 0) existing.usableSpace else null
 }
 
 enum class DownloadFailureReason {

@@ -5,6 +5,14 @@ package com.rnota.store
  * Invalid slot-ids are normalized to null (path-traversal defense).
  */
 object OtaStateCodec {
+  /** Bound on [BundleState.rejectedReleases]; the oldest is dropped first. */
+  const val MAX_REJECTED_RELEASES: Int = 20
+
+  /** The largest integer that is exact in Kotlin, Swift and JavaScript. */
+  const val MAX_SEQUENCE: Long = (1L shl 53) - 1
+
+  private val SHA256_REGEX = Regex("[0-9a-f]{64}")
+
   fun encode(state: BundleState): ByteArray {
     val body =
       buildString {
@@ -13,7 +21,13 @@ object OtaStateCodec {
         append("\"installedBinaryVersion\":").append(jsonStringOrNull(state.installedBinaryVersion)).append(',')
         append("\"activeSlot\":").append(jsonStringOrNull(state.activeSlot)).append(',')
         append("\"pendingSlot\":").append(jsonStringOrNull(state.pendingSlot)).append(',')
-        append("\"previousSlot\":").append(jsonStringOrNull(state.previousSlot))
+        append("\"previousSlot\":").append(jsonStringOrNull(state.previousSlot)).append(',')
+        append("\"highestStagedSequence\":").append(state.highestStagedSequence?.toString() ?: "null").append(',')
+        append("\"rejectedReleases\":")
+        append(jsonStringOrNull(state.rejectedReleases.joinToString(",").ifEmpty { null })).append(',')
+        // Sorted, so both platforms write the same bytes.
+        val releases = state.slotReleases.toSortedMap().entries.joinToString(",") { "${it.key}=${it.value}" }
+        append("\"slotReleases\":").append(jsonStringOrNull(releases.ifEmpty { null }))
         append("}\n")
       }
     return body.toByteArray(Charsets.UTF_8)
@@ -42,6 +56,14 @@ object OtaStateCodec {
         activeSlot = sanitizeSlotId(root.nullableString("activeSlot")),
         pendingSlot = sanitizeSlotId(root.nullableString("pendingSlot")),
         previousSlot = sanitizeSlotId(root.nullableString("previousSlot")),
+        highestStagedSequence = sanitizeSequence(root.nullableString("highestStagedSequence")?.toLongOrNull()),
+        rejectedReleases =
+          sanitizeRejected(root.nullableString("rejectedReleases")?.split(',').orEmpty()),
+        slotReleases =
+          sanitizeSlotReleases(
+            root.nullableString("slotReleases")?.split(',').orEmpty()
+              .associate { it.substringBefore('=') to it.substringAfter('=', "") },
+          ),
       )
     } catch (_: Exception) {
       null
@@ -56,6 +78,17 @@ object OtaStateCodec {
     }
     return if (isValidSlotId(raw)) raw else null
   }
+
+  /** A SHA-256 in the only form stored: 64 lowercase hex characters. */
+  fun isReleaseHash(hash: String): Boolean = SHA256_REGEX.matches(hash)
+
+  fun sanitizeSequence(sequence: Long?): Long? = sequence?.takeIf { it in 1..MAX_SEQUENCE }
+
+  fun sanitizeRejected(hashes: List<String>): List<String> =
+    hashes.filter(::isReleaseHash).distinct().takeLast(MAX_REJECTED_RELEASES)
+
+  fun sanitizeSlotReleases(releases: Map<String, String>): Map<String, String> =
+    releases.filter { (slotId, hash) -> isValidSlotId(slotId) && isReleaseHash(hash) }
 
   private fun jsonStringOrNull(value: String?): String =
     if (value == null) {
