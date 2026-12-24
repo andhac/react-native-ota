@@ -40,6 +40,7 @@ public struct RealFileIo: FileIo {
       defer { try? handle.close() }
       try handle.synchronize()
       try moveItem(from: temporary, to: target)
+      Self.syncDirectory(target.deletingLastPathComponent())
     } catch let error as BundleStoreException {
       throw error
     } catch {
@@ -86,12 +87,28 @@ public struct RealFileIo: FileIo {
     return try FileManager.default.contentsOfDirectory(atPath: url.path)
   }
 
+  /// Atomically replaces `to` with `from` using rename(2). The destination is never absent,
+  /// and a failed call leaves it untouched.
   public func moveItem(from: URL, to: URL) throws {
-    let fm = FileManager.default
-    if fm.fileExists(atPath: to.path) {
-      try fm.removeItem(at: to)
+    let code: Int32 = from.withUnsafeFileSystemRepresentation { source in
+      to.withUnsafeFileSystemRepresentation { destination in
+        rename(source!, destination!) == 0 ? 0 : errno
+      }
     }
-    try fm.moveItem(at: from, to: to)
+    if code != 0 {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+    }
+  }
+
+  /// Persists a completed rename. Best-effort: the new content is already in place,
+  /// so a failure here must not be reported as a failed write.
+  private static func syncDirectory(_ url: URL) {
+    url.withUnsafeFileSystemRepresentation { path in
+      let descriptor = open(path!, O_RDONLY)
+      guard descriptor >= 0 else { return }
+      defer { close(descriptor) }
+      _ = fsync(descriptor)
+    }
   }
 
   private static func isNoSpace(_ error: Error) -> Bool {
