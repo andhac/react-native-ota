@@ -1,6 +1,6 @@
 # Manual update tests
 
-The seven checks that the update loop works in a real release build. Set up and build as in the
+The checks that the update loop works in a real release build. Set up and build as in the
 [README](README.md) first, run `ota:keys` **before** building, and keep the server running:
 
 ```bash
@@ -123,10 +123,31 @@ iOS: add `CURRENT_PROJECT_VERSION=2` to the `xcodebuild` command in the README, 
 
 ## 6. Reload after an install
 
-**Check**, **Install**, then **Reload only**.
+**Check**, **Install**, then **Reload only**. The new release shows at once, in the same process.
 
-- **Android** keeps the old bundle and still shows the release as `pending`. Reopen: the new one.
-- **iOS** shows the new release at once, in the same process.
+The example app wires Android with `RNOta.reactHost`. An app wired with `RNOta.bundleFile` instead
+keeps the old bundle on Android until its process restarts.
+
+## 7. `sync()`
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android
+```
+
+- **Sync**: `staged`, with `"applying":false`, and `pending` names the release. Reopen: it runs.
+- Stop the server, **Sync**: `checkFailed`, `NETWORK`, and no error on screen. Start the server.
+- Publish again, **Sync twice**: two lines with the same result. The server logs one check and one
+  download.
+
+## 8. Apply without restarting
+
+"At once" means the same process, with no reopening.
+
+- Publish, **Sync and apply**: the new release shows at once, with `notifyAppReady: true`.
+- With a release still `pending`, **Apply now** does the same.
+- **Roll back to embedded**, **Apply now**: **v1** at once.
+- Publish with `--throws`, **Sync and apply**: the app crashes. Reopen: it crashes again. Reopen: the
+  release from before. **Sync**: `installFailed`, `ROLLED_BACK_RELEASE`.
 
 ## Looking at logs
 
