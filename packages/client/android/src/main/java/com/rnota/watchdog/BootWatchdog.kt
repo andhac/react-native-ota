@@ -36,7 +36,7 @@ class BootWatchdog(
    * [slotId] names the slot being launched. Counters recorded for a different slot are
    * discarded, so a new update never inherits the failures of the one it replaces.
    */
-  fun beginBoot(slotId: String? = null): BootResult =
+  internal fun beginBoot(slotId: String? = null): BootResult =
     lock.withLock {
       val stored = readStateLocked()
       val previous =
@@ -101,7 +101,7 @@ class BootWatchdog(
     }
 
   /** Application finished a healthy boot (future: JS `notifyAppReady`). */
-  fun markBootSuccessful(): BootResult =
+  internal fun markBootSuccessful(): BootResult =
     lock.withLock {
       val previous = readStateLocked()
       val next =
@@ -135,7 +135,7 @@ class BootWatchdog(
    * Engine uses this to finish the same transition instead of choosing a new target.
    * Cleared by [reset] and [markBootSuccessful].
    */
-  fun beginRollback(targetSlotId: String?) {
+  internal fun beginRollback(targetSlotId: String?) {
     lock.withLock {
       val next =
         readStateLocked().copy(
@@ -151,7 +151,7 @@ class BootWatchdog(
    * Clears counters and any recorded rollback. The confirmed slot is kept unless
    * [forgetConfirmed] is set. Does not touch `state.json` or slots.
    */
-  fun reset(forgetConfirmed: Boolean = false): BootResult =
+  internal fun reset(forgetConfirmed: Boolean = false): BootResult =
     lock.withLock {
       // Read even when nothing is kept: an unreadable file must not be replaced.
       val stored = readStateLocked()

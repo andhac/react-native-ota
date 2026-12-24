@@ -29,6 +29,8 @@ public struct InstallerConfig: Sendable {
   public var allowInsecureHttp: Bool
   /// Lowest release sequence this binary accepts; nil for any.
   public var minimumSequence: Int64?
+  /// With ``allowInsecureHttp``, still refuse plain HTTP to anything but the device itself.
+  public var insecureHttpLoopbackOnly: Bool
 
   public init(
     trustedPublicKeys: [Data],
@@ -37,7 +39,8 @@ public struct InstallerConfig: Sendable {
     maxExtractedSize: Int64 = 512 * 1024 * 1024,
     freeSpaceReserve: Int64 = 50 * 1024 * 1024,
     allowInsecureHttp: Bool = false,
-    minimumSequence: Int64? = nil
+    minimumSequence: Int64? = nil,
+    insecureHttpLoopbackOnly: Bool = true
   ) {
     self.trustedPublicKeys = trustedPublicKeys
     self.runtimeVersion = runtimeVersion
@@ -46,6 +49,7 @@ public struct InstallerConfig: Sendable {
     self.freeSpaceReserve = freeSpaceReserve
     self.allowInsecureHttp = allowInsecureHttp
     self.minimumSequence = minimumSequence
+    self.insecureHttpLoopbackOnly = insecureHttpLoopbackOnly
   }
 
   func problem() -> String? {

@@ -23,6 +23,7 @@ data class DownloadRequest(
  * @property maxAttempts Requests made by one [OtaDownloader.download] call before it gives up.
  * @property idleTimeoutMillis Longest wait for the next bytes before the attempt is abandoned.
  * @property allowInsecureHttp Permits `http://`. For local development and tests only.
+ * @property insecureHttpLoopbackOnly Narrows [allowInsecureHttp] to the device itself.
  * @property maxPackageSize Largest [DownloadRequest.expectedSize] accepted.
  * @property freeSpaceReserve Bytes that must stay free beyond what a request still has to write.
  * @property freeSpace Usable bytes on the volume holding a directory, which may not exist yet.
@@ -37,6 +38,7 @@ data class DownloadConfig(
   val connectTimeoutMillis: Int = 15_000,
   val idleTimeoutMillis: Int = 30_000,
   val allowInsecureHttp: Boolean = false,
+  val insecureHttpLoopbackOnly: Boolean = false,
   val maxPackageSize: Long = 200L * 1024 * 1024,
   val freeSpaceReserve: Long = 50L * 1024 * 1024,
   val freeSpace: (File) -> Long? = ::usableBytes,

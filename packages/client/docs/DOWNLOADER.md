@@ -70,6 +70,8 @@ Retries wait 1 s, doubling to at most 30 s, for 5 attempts per call. The partial
 or cancelled call, so the next call continues it. There is no jitter, and `Retry-After` is ignored.
 
 HTTPS is required. `allowInsecureHttp` exists for local development and tests.
+`insecureHttpLoopbackOnly` narrows it to `localhost`, `127.x.x.x` and `::1`, judged from the URL
+text, and refuses a URL with a user name or backslash. Release builds set it ([RUNTIME.md](RUNTIME.md)).
 
 ## Size and space limits
 

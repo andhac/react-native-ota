@@ -154,6 +154,8 @@ def zip64_extra():
 write_manifest("base.json", BASE)
 large = {"bundle.hbc": BUNDLE, "assets/large.bin": LARGE}
 write_manifest("large.json", large)
+android = {"bundle.hbc": BUNDLE, "raw/keep.xml": NOTE, "drawable-mdpi/src_icon.png": ICON}
+write_manifest("android.json", android)
 
 # Accepted.
 case("ok-mixed", "OK", archive(base()))
@@ -166,6 +168,8 @@ case(
     archive(base(bundle={"local": {"extra": struct.pack("<HHB", 0x5455, 1, 0)}})),
 )
 case("ok-large", "OK", archive([Entry("bundle.hbc", BUNDLE), Entry("assets/large.bin", LARGE)]), "large.json")
+
+case("ok-android-folders", "OK", archive([Entry(path, data) for path, data in android.items()]), "android.json")
 
 buffer = io.BytesIO()
 with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as library:

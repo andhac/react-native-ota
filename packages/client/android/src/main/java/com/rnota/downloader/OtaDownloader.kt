@@ -448,7 +448,7 @@ class OtaDownloader(
       url.host.isNullOrEmpty() -> DownloadFailureReason.INVALID_REQUEST
       url.protocol == "https" -> null
       url.protocol != "http" -> DownloadFailureReason.INVALID_REQUEST
-      config.allowInsecureHttp -> null
+      config.allowInsecureHttp && (!config.insecureHttpLoopbackOnly || Loopback.matches(url)) -> null
       else -> DownloadFailureReason.INSECURE_URL
     }
 

@@ -622,14 +622,18 @@ final class OtaInstallerTests: XCTestCase {
         return UInt8(truncatingIfNeeded: seed >> 33)
       })
     }
-    let files = [("bundle.hbc", random(bundleSize)), ("assets/img/icon.png", random(100))]
+    let assetPaths = ["assets/img/icon.png", "drawable-mdpi/src_icon.png", "raw/keep.xml"]
+    let files = [("bundle.hbc", random(bundleSize))] + assetPaths.map { ($0, random(100)) }
     let zip = makeZip(files + extraInZip)
+    let assets = files.dropFirst()
+      .map { "{\"path\":\"\($0.0)\",\"sha256\":\"\(sha256($0.1))\",\"size\":100}" }
+      .joined(separator: ",")
     let manifest = "{\"schemaVersion\":1,\"releaseId\":\"\(id)\",\"sequence\":\(sequence),"
       + "\"runtimeVersion\":\"1.0.0\","
       + "\"package\":{\"size\":\(zip.count),\"sha256\":\"\(sha256(zip))\"},"
       + "\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"\(sha256(signedBundle ?? files[0].1))\","
       + "\"size\":\(bundleSize)},"
-      + "\"assets\":[{\"path\":\"assets/img/icon.png\",\"sha256\":\"\(sha256(files[1].1))\",\"size\":100}]}"
+      + "\"assets\":[\(assets)]}"
     let object = try XCTUnwrap(StrictJson.parseObject(Data(manifest.utf8)))
     let signature = try privateKey.signature(for: CanonicalJson.encode(object)).base64EncodedString()
     guard case .ok(let parsed) = ManifestCodec.parse(Data(manifest.utf8)) else {

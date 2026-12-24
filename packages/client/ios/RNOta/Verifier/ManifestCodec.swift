@@ -183,6 +183,29 @@ enum ManifestCodec {
     )
   }
 
+  /// Anything under `assets/`, or a file directly in one of the folders Metro writes Android
+  /// assets to. See BUNDLE_VERIFIER.md, "Asset paths".
+  private static func isAssetPath(_ path: String) -> Bool {
+    if path.utf8.starts(with: "\(OtaPaths.assetsDirName)/".utf8) { return true }
+    // Bytes, because a combining mark after "/" would join it into one `Character`.
+    let parts = path.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+    return parts.count == 2 && isAndroidAssetFolder(Array(parts[0]))
+  }
+
+  private static func isAndroidAssetFolder(_ folder: [UInt8]) -> Bool {
+    if folder == Array("raw".utf8) { return true }
+    let prefix = Array("drawable-".utf8)
+    guard folder.starts(with: prefix) else { return false }
+    let density = Array(folder.dropFirst(prefix.count))
+    let named = ["ldpi", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]
+    if named.contains(where: { $0.utf8.elementsEqual(density) }) { return true }
+    // Any other scale: a number followed by "dpi".
+    guard density.count > 3, density.suffix(3).elementsEqual("dpi".utf8) else { return false }
+    let digits = density.dropLast(3)
+    let zero = UInt8(ascii: "0"), nine = UInt8(ascii: "9")
+    return digits.first != zero && digits.allSatisfy { $0 >= zero && $0 <= nine }
+  }
+
   private static func assets(_ node: JsonValue?, bundleSize: Int64) throws -> [AssetEntry] {
     let items: [JsonValue]
     switch node {
@@ -198,13 +221,8 @@ enum ManifestCodec {
     for item in items {
       guard case let .obj(asset) = item else { throw Invalid("asset must be object") }
       let path = try string(asset, "path", "asset.path")
-      guard PathGuard.isSafeRelativePath(path),
-            path.utf8.starts(with: "\(OtaPaths.assetsDirName)/".utf8)
-      else {
-        throw Invalid(
-          "asset path is not a canonical relative path under \(OtaPaths.assetsDirName)/",
-          .pathUnsafe
-        )
+      guard PathGuard.isSafeRelativePath(path), isAssetPath(path) else {
+        throw Invalid("asset path is not a canonical relative path in an allowed folder", .pathUnsafe)
       }
       // Names that some file systems treat as the same must be distinct here on every platform.
       // Bytes, because Swift `String` equality would hide the difference from this code.

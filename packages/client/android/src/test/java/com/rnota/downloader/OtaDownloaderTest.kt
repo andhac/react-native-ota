@@ -7,6 +7,12 @@ import com.rnota.store.BundleStore
 import com.rnota.store.BundleStoreConfig
 import com.rnota.store.BundleStoreException
 import com.rnota.store.ControllableFileIo
+import java.io.File
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -17,11 +23,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.concurrent.thread
 
 /** Mirrored by `OtaDownloaderTests.swift`. */
 class OtaDownloaderTest {
@@ -308,6 +309,36 @@ class OtaDownloaderTest {
     val downloader = OtaDownloader(DownloadConfig(otaDirectory = otaDir))
     assertFailure(DownloadFailureReason.INSECURE_URL, downloader.download(request()))
     assertTrue(server.requests.isEmpty())
+  }
+
+  @Test
+  fun loopbackOnly_refusesPlainHttpElsewhere() {
+    val downloader = OtaDownloader(config().copy(insecureHttpLoopbackOnly = true))
+    server.respond(serve(content))
+    val elsewhere = DownloadRequest(ID, "http://192.0.2.1/package.zip", content.size.toLong())
+    assertFailure(DownloadFailureReason.INSECURE_URL, downloader.download(elsewhere))
+    assertTrue(server.requests.isEmpty())
+
+    server.respond({ Reply(status = 302, headers = mapOf("Location" to "http://192.0.2.1/x")) })
+    assertFailure(DownloadFailureReason.INSECURE_URL, downloader.download(request()))
+    assertEquals(1, server.requests.size)
+
+    server.respond(serve(content))
+    assertComplete(content, downloader.download(request()))
+  }
+
+  @Test
+  fun loopback_isJudgedFromTheAddressAlone() {
+    val yes = listOf("127.0.0.1:8080", "127.255.0.9", "localhost", "LocalHost:1", "[::1]:8080")
+    val no =
+      listOf(
+        "192.0.2.1", "10.0.2.2", "0.0.0.0", "128.0.0.1", "127.0.0.256", "127.1", "1270.0.0.1",
+        "127.0.0.1.example.com", "localhost.example.com", "example.com", "[::2]",
+        "user@127.0.0.1", "example.com\\@127.0.0.1",
+      )
+
+    yes.forEach { assertTrue(it, Loopback.matches(URL("http://$it/p"))) }
+    no.forEach { assertFalse(it, Loopback.matches(URL("http://$it/p"))) }
   }
 
   @Test

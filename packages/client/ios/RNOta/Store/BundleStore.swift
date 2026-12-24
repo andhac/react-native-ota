@@ -36,7 +36,7 @@ public final class BundleStore: @unchecked Sendable {
     self.slotsDir = otaDir.appendingPathComponent(OtaPaths.slotsDirName)
   }
 
-  public func initialize() throws {
+  func initialize() throws {
     try withLock {
       try ensureLayout()
       try discardIncompleteTemp()
@@ -46,7 +46,7 @@ public final class BundleStore: @unchecked Sendable {
 
   /// Reads only `state.json` (plus recovery rewrite if needed). Does not scan `slots/`.
   @discardableResult
-  public func loadState() throws -> BundleState {
+  func loadState() throws -> BundleState {
     try withLock {
       try ensureLayout()
       try discardIncompleteTemp()
@@ -74,7 +74,7 @@ public final class BundleStore: @unchecked Sendable {
 
   /// Creates slot dirs + `assets/`. Never writes `bundle.hbc` / never touches `state.json`.
   @discardableResult
-  public func createSlot(_ slotId: String) throws -> SlotInfo {
+  func createSlot(_ slotId: String) throws -> SlotInfo {
     try withLock {
       try requireValidSlotId(slotId)
       let dir = slotDirectory(slotId)

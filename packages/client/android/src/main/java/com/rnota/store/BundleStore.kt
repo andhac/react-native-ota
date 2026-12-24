@@ -32,12 +32,12 @@ class BundleStore(
 
   internal val fileIo: FileIo get() = io
 
-  /** `versionName` of the running binary, as configured. */
+  /** The running binary's version, as configured. */
   val installedBinaryVersion: String?
     get() = config.installedBinaryVersion
 
   /** Creates `<ota>/`, `slots/`, `boot.json`, and recovers `state.json` into a valid snapshot. */
-  fun initialize() =
+  internal fun initialize() =
     lock.withLock {
       ensureLayout()
       discardIncompleteTemp()
@@ -45,7 +45,7 @@ class BundleStore(
     }
 
   /** Reads only `state.json` (plus recovery rewrite if needed). Does not scan `slots/`. */
-  fun loadState(): BundleState =
+  internal fun loadState(): BundleState =
     lock.withLock {
       ensureLayout()
       discardIncompleteTemp()
@@ -76,7 +76,7 @@ class BundleStore(
    * Creates `slots/<id>/` with `assets/`. Does **not** create `bundle.hbc` / `manifest.json`
    * (those are written by Downloader / Verifier). Never touches `state.json`.
    */
-  fun createSlot(slotId: String): SlotInfo =
+  internal fun createSlot(slotId: String): SlotInfo =
     lock.withLock {
       requireValidSlotId(slotId)
       val dir = slotDirectory(slotId)

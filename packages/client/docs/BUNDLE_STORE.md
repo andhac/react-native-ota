@@ -95,7 +95,8 @@ higher sequence.
 
 Every method that writes a pointer or the state (`saveState`, `setActiveSlot`, `setPendingSlot`,
 `setPreviousSlot`, `clearPendingSlot`, `stagePendingRelease`, `deleteSlot`, `garbageCollect`) is
-internal to the library. Apps change pointers through the Boot Coordinator and the Installer.
+internal to the library, as are `initialize`, `loadState` and `createSlot`. Apps change pointers
+through the Boot Coordinator and the Installer.
 
 Invariant after recovery: every non-null pointer references a committed slot, or the pointer is cleared (embedded bundle remains the ultimate fallback once M1 exists).
 

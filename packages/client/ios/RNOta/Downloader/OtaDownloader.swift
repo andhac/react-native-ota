@@ -332,7 +332,9 @@ public final class OtaDownloader: @unchecked Sendable {
     guard let host = url.host, !host.isEmpty else { return .invalidRequest }
     switch url.scheme?.lowercased() {
     case "https": return nil
-    case "http": return config.allowInsecureHttp ? nil : .insecureUrl
+    case "http":
+      let allowed = config.allowInsecureHttp && (!config.insecureHttpLoopbackOnly || Loopback.matches(url))
+      return allowed ? nil : .insecureUrl
     default: return .invalidRequest
     }
   }

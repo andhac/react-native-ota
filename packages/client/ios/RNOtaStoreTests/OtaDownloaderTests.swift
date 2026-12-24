@@ -278,6 +278,41 @@ final class OtaDownloaderTests: XCTestCase {
     XCTAssertEqual(server.requests.count, 0)
   }
 
+  func testLoopbackOnlyRefusesPlainHttpElsewhere() {
+    var narrow = config()
+    narrow.insecureHttpLoopbackOnly = true
+    let downloader = OtaDownloader(config: narrow)
+    server.respond(serve(content))
+    let elsewhere = DownloadRequest(
+      id: releaseId, url: "http://192.0.2.1/package.zip", expectedSize: Int64(content.count)
+    )
+    assertFailure(.insecureUrl, downloader.download(elsewhere))
+    XCTAssertEqual(server.requests.count, 0)
+
+    server.respond({ _ in FaultServer.Reply(status: 302, headers: ["Location": "http://192.0.2.1/x"]) })
+    assertFailure(.insecureUrl, downloader.download(request()))
+    XCTAssertEqual(server.requests.count, 1)
+
+    server.respond(serve(content))
+    assertComplete(content, downloader.download(request()))
+  }
+
+  func testLoopbackIsJudgedFromTheAddressAlone() {
+    let yes = ["127.0.0.1:8080", "127.255.0.9", "localhost", "LocalHost:1", "[::1]:8080"]
+    let no = [
+      "192.0.2.1", "10.0.2.2", "0.0.0.0", "128.0.0.1", "127.0.0.256", "127.1", "1270.0.0.1",
+      "127.0.0.1.example.com", "localhost.example.com", "example.com", "[::2]",
+      "user@127.0.0.1", "example.com\\@127.0.0.1",
+    ]
+
+    for host in yes {
+      XCTAssertTrue(URL(string: "http://\(host)/p").map(Loopback.matches) ?? false, host)
+    }
+    for host in no {
+      XCTAssertFalse(URL(string: "http://\(host)/p").map(Loopback.matches) ?? false, host)
+    }
+  }
+
   func testBadRequestsAreRejected() {
     let good = request()
     let bad = [

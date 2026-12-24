@@ -23,7 +23,7 @@ public final class BootWatchdog: @unchecked Sendable {
   /// `slotId` names the slot being launched. Counters recorded for a different slot are
   /// discarded, so a new update never inherits the failures of the one it replaces.
   @discardableResult
-  public func beginBoot(slotId: String? = nil) throws -> BootResult {
+  func beginBoot(slotId: String? = nil) throws -> BootResult {
     try withLock {
       var previous = try readStateLocked()
       if let slotId, let recorded = previous.bootSlot, recorded != slotId {
@@ -60,7 +60,7 @@ public final class BootWatchdog: @unchecked Sendable {
   }
 
   @discardableResult
-  public func markBootSuccessful() throws -> BootResult {
+  func markBootSuccessful() throws -> BootResult {
     try withLock {
       let previous = try readStateLocked()
       let next = BootState(
@@ -91,7 +91,7 @@ public final class BootWatchdog: @unchecked Sendable {
   /// embedded). If the process dies or `reset` fails after the pointers moved, the Rollback
   /// Engine uses this to finish the same transition instead of choosing a new target.
   /// Cleared by `reset` and `markBootSuccessful`.
-  public func beginRollback(targetSlotId: String?) throws {
+  func beginRollback(targetSlotId: String?) throws {
     try withLock {
       var next = try readStateLocked()
       next.schemaVersion = config.supportedSchemaVersion
@@ -104,7 +104,7 @@ public final class BootWatchdog: @unchecked Sendable {
   /// Clears counters and any recorded rollback. The confirmed slot is kept unless
   /// `forgetConfirmed` is set. Does not touch `state.json` or slots.
   @discardableResult
-  public func reset(forgetConfirmed: Bool = false) throws -> BootResult {
+  func reset(forgetConfirmed: Bool = false) throws -> BootResult {
     try withLock {
       // Read even when nothing is kept: an unreadable file must not be replaced.
       let stored = try readStateLocked()

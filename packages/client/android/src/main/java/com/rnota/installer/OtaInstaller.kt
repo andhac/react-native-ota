@@ -70,6 +70,7 @@ class OtaInstaller internal constructor(
           DownloadConfig(
             otaDirectory = otaDir,
             allowInsecureHttp = config.allowInsecureHttp,
+            insecureHttpLoopbackOnly = config.insecureHttpLoopbackOnly,
             maxPackageSize = config.maxPackageSize,
             freeSpaceReserve = config.freeSpaceReserve,
             freeSpace = freeSpace,

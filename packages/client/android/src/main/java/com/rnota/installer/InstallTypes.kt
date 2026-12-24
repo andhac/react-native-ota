@@ -24,6 +24,8 @@ data class InstallerConfig(
   val allowInsecureHttp: Boolean = false,
   /** Lowest release sequence this binary accepts; null for any. */
   val minimumSequence: Long? = null,
+  /** With [allowInsecureHttp], still refuse plain HTTP to anything but the device itself. */
+  val insecureHttpLoopbackOnly: Boolean = true,
 ) {
   internal fun problem(): String? =
     when {
