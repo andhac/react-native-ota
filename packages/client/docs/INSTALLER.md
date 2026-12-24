@@ -180,5 +180,6 @@ bring them.
 ## Limits
 
 - Kills are tested by copying the OTA directory at each step, not by ending a process.
-- No install has run on an Android device or emulator, or on an iOS device.
+- One install has run in the [example app](../../../example) on an Android 17 phone and on the iOS
+  simulator. None on an Android emulator or an iPhone.
 - Installs in two processes sharing one OTA directory are not supported.
