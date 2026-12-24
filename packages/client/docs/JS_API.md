@@ -1,8 +1,9 @@
 # JavaScript API — Design Notes
 
 > `OtaClient` (M9) and the `RNOta` TurboModule under it.\
-> Tried only in the Android example app, and only `getCurrentRelease` and `notifyAppReady`
-> (see [RUNTIME.md](RUNTIME.md)). Nothing on iOS. Do not ship before the device checks.
+> Tried only in the example app, with no update installed: `getCurrentRelease` and `notifyAppReady`
+> on an Android phone, and those two and both rollbacks (nothing to change) on the iOS simulator
+> (see [RUNTIME.md](RUNTIME.md)). Do not ship before the device checks.
 
 Needs React Native 0.82 or later with the New Architecture. The app also wires the bundle it loads
 and sets its public key and runtime version: see [RUNTIME.md](RUNTIME.md).

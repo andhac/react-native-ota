@@ -3,8 +3,8 @@
 > The host app's way in: reads the native configuration, owns the one Bundle Store, Watchdog, Boot
 > Coordinator and Installer of the process, and answers which bundle to load.\
 > JavaScript reaches it through the `RNOta` TurboModule (see [JS_API.md](JS_API.md)).
-> **Only partly tried** (see Known limits): no update has run on a device and nothing has run on iOS,
-> so do not ship it before the device checks.
+> **Only partly tried** (see Known limits): no update has run on a device or simulator, and nothing
+> has run on an iPhone, so do not ship it before the device checks.
 
 Sources:
 
@@ -114,5 +114,8 @@ the whole configuration.
     Gradle plugin 9.2.1, arm64) and starts on one phone with Android 17. Without a key OTA is off and
     says why; with one, `getCurrentRelease` and `notifyAppReady` answer, also with minification on.
     Not tried: a debug build, Android below 17, an app outside this repository.
-  - iOS: the Swift is compiled for macOS only. `RNOtaModule.mm` is syntax-checked against the
-    generated spec with stand-in React headers. The podspec has not been through `pod install`.
+  - iOS: the example app builds in release (React Native 0.89.1 with its prebuilt binaries, Xcode
+    26.6, arm64), also with static frameworks, and starts on an iPhone 17 simulator with iOS 26.5.
+    Without a key OTA is off and says why; with one, the module answers and the OTA directory is made
+    and excluded from backup. Not tried: a debug build, an iPhone, iOS below 26.5, dynamic
+    frameworks, an app outside this repository.

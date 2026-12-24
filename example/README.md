@@ -4,7 +4,8 @@ A bare React Native 0.89.1 app that wires `react-native-ota` as
 [RUNTIME.md](../packages/client/docs/RUNTIME.md) describes, for trying it on devices.
 
 **Android:** the release build (arm64) has run on a phone with Android 17: it shows v1 and its
-picture. No update has been tried, as there is no server yet. **iOS:** not built yet.
+picture. **iOS:** the release build (arm64) has run on an iPhone 17 simulator with iOS 26.5, not on
+an iPhone. No update has been tried, as there is no server yet.
 
 Use **release builds**. A debug build never launches a downloaded bundle.
 
@@ -32,6 +33,26 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 Leave out `-PreactNativeArchitectures` to build for every architecture (not tried).
+
+## Build for iOS
+
+Needs Xcode (tried with 26.6) and CocoaPods:
+
+```bash
+cd example/ios
+LANG=en_US.UTF-8 pod install
+```
+
+Then, from the same folder, build for the simulator (no signing):
+
+```bash
+xcodebuild -workspace RNOtaExample.xcworkspace -scheme RNOtaExample -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+```
+
+The app is `build/dd/Build/Products/Release-iphonesimulator/RNOtaExample.app`. It also builds after
+`USE_FRAMEWORKS=static pod install`. A build for an iPhone has not been tried.
 
 ## OTA public key
 
