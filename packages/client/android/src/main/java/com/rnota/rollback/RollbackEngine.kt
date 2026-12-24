@@ -29,7 +29,11 @@ class RollbackEngine(
       if (!watchdog.requiresRollback()) {
         return RollbackDecision.NO_ACTION
       }
-      decideTarget(store.peekState()).decision
+      val state = store.peekState()
+      if (interruptedTransition(state) != null) {
+        return RollbackDecision.NO_ACTION
+      }
+      decideTarget(state).decision
     }
 
   /**
@@ -55,8 +59,9 @@ class RollbackEngine(
           state = store.peekState(),
         )
       }
+      val state = store.peekState()
       applyDecision(
-        plan = decideTarget(store.peekState()),
+        plan = interruptedTransition(state) ?: decideTarget(state),
         trigger = RollbackReason.WATCHDOG_REQUIRED,
       )
     }
@@ -65,7 +70,7 @@ class RollbackEngine(
   fun rollbackToPrevious(): RollbackResult =
     lock.withLock {
       val state = store.peekState()
-      val plan = decideTarget(state)
+      val plan = interruptedTransition(state) ?: decideTarget(state)
       val reason =
         when {
           plan.previousMissing -> RollbackReason.PREVIOUS_MISSING
@@ -99,6 +104,30 @@ class RollbackEngine(
     val previousMissing: Boolean,
     val previousBundleMissing: Boolean,
   )
+
+  /**
+   * A previous call may have moved the pointers and then failed to reset the watchdog. The
+   * recorded target then matches [state] exactly, and choosing again would demote the restored
+   * slot (its `previousSlot` is already cleared).
+   */
+  private fun interruptedTransition(state: BundleState): TargetPlan? {
+    val recorded = watchdog.currentState().rollbackTarget ?: return null
+    val target = recorded.ifEmpty { null }
+    if (state.activeSlot != target || state.pendingSlot != null || state.previousSlot != null) {
+      return null
+    }
+    return TargetPlan(
+      decision =
+        if (target == null) {
+          RollbackDecision.ROLLBACK_TO_EMBEDDED
+        } else {
+          RollbackDecision.ROLLBACK_TO_PREVIOUS
+        },
+      toSlotId = target,
+      previousMissing = false,
+      previousBundleMissing = false,
+    )
+  }
 
   private fun decideTarget(state: BundleState): TargetPlan {
     val previous = state.previousSlot
@@ -143,8 +172,8 @@ class RollbackEngine(
         before.previousSlot == null
 
     if (already) {
-      // Still clear watchdog if it was asking for rollback.
-      if (watchdog.requiresRollback()) {
+      // Still clear watchdog if it was asking for rollback or a transition is unacknowledged.
+      if (watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != null) {
         watchdog.reset()
       }
       return RollbackResult(
@@ -157,6 +186,10 @@ class RollbackEngine(
         pendingCleared = true,
       )
     }
+
+    // Two durable writes: record the target first, so that a retry after a partial failure
+    // does not decide again.
+    watchdog.beginRollback(plan.toSlotId)
 
     // Single atomic state.json replace via Store API — never edit files directly.
     // Failed slot remains on disk; previous pointer cleared (quarantine by unreference).

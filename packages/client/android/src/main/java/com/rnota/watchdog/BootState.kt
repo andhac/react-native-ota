@@ -13,6 +13,11 @@ data class BootState(
   val status: BootStatus = BootStatus.IDLE,
   val consecutiveFailures: Int = 0,
   val lastFailureReason: BootFailureReason = BootFailureReason.NONE,
+  /**
+   * Target of a rollback that has been started but not acknowledged by [BootWatchdog.reset].
+   * Slot id, or "" for the embedded bundle; null when no rollback is in flight.
+   */
+  val rollbackTarget: String? = null,
 ) {
   companion object {
     val EMPTY: BootState = BootState()

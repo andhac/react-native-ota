@@ -7,6 +7,9 @@ public struct BootState: Equatable, Sendable {
   public var status: BootStatus
   public var consecutiveFailures: Int
   public var lastFailureReason: BootFailureReason
+  /// Target of a rollback that has been started but not acknowledged by `BootWatchdog.reset`.
+  /// Slot id, or "" for the embedded bundle; nil when no rollback is in flight.
+  public var rollbackTarget: String?
 
   public static let empty = BootState(
     schemaVersion: BootPaths.supportedSchemaVersion,
@@ -23,7 +26,8 @@ public struct BootState: Equatable, Sendable {
     lastSuccessfulBoot: Int = 0,
     status: BootStatus = .idle,
     consecutiveFailures: Int = 0,
-    lastFailureReason: BootFailureReason = .none
+    lastFailureReason: BootFailureReason = .none,
+    rollbackTarget: String? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.bootAttempt = bootAttempt
@@ -31,5 +35,6 @@ public struct BootState: Equatable, Sendable {
     self.status = status
     self.consecutiveFailures = consecutiveFailures
     self.lastFailureReason = lastFailureReason
+    self.rollbackTarget = rollbackTarget
   }
 }

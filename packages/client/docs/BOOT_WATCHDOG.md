@@ -61,6 +61,7 @@ If markBootSuccessful never runs:
 | `status` | `idle` \| `pending` \| `confirmed` \| `rollback_required` |
 | `consecutiveFailures` | Incomplete boots since last success |
 | `lastFailureReason` | Diagnostics |
+| `rollbackTarget` | Optional. Present while a rollback is unacknowledged: slot id, or `""` for embedded |
 
 Writes are atomic: `boot.json.tmp` → fsync → rename (same `FileIo` as the Store).
 
@@ -76,7 +77,8 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 | `markBootSuccessful()` | Confirm current attempt |
 | `currentStatus()` | Current `BootStatus` |
 | `requiresRollback()` | `true` iff `rollback_required` |
-| `reset()` | Clear to idle / zeros (does not touch Store) |
+| `beginRollback(targetSlotId)` | Record a rollback target before the Rollback Engine moves pointers |
+| `reset()` | Clear to idle / zeros, including `rollbackTarget` (does not touch Store) |
 
 ---
 
@@ -86,6 +88,7 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 2. Corrupt / missing / future-schema `boot.json` → behave as empty (read path); next write persists a valid file.
 3. Default `maxFailedAttempts = 2` (ARCHITECTURE.md M6).
 4. Deterministic: same file bytes → same `requiresRollback()` / status.
+5. `rollbackTarget` survives `beginBoot()` and is cleared by `markBootSuccessful()` and `reset()`.
 
 ---
 
