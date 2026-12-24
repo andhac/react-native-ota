@@ -1,5 +1,7 @@
 package com.rnota.watchdog
 
+import com.rnota.store.OtaStateCodec
+
 /**
  * Encode / decode `boot.json` with stable key order.
  */
@@ -16,6 +18,8 @@ internal object BootStateCodec {
         append("\"lastFailureReason\":\"").append(reasonToWire(state.lastFailureReason)).append('"')
         // Slot ids are restricted to [A-Za-z0-9._-], so no escaping is needed.
         state.rollbackTarget?.let { append(",\"rollbackTarget\":\"").append(it).append('"') }
+        state.bootSlot?.let { append(",\"bootSlot\":\"").append(it).append('"') }
+        state.confirmedSlot?.let { append(",\"confirmedSlot\":\"").append(it).append('"') }
         append("}\n")
       }
     return body.toByteArray(Charsets.UTF_8)
@@ -48,6 +52,8 @@ internal object BootStateCodec {
         consecutiveFailures = root["consecutiveFailures"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
         lastFailureReason = reasonFromWire(root["lastFailureReason"]),
         rollbackTarget = root["rollbackTarget"],
+        bootSlot = OtaStateCodec.sanitizeSlotId(root["bootSlot"]),
+        confirmedSlot = OtaStateCodec.sanitizeSlotId(root["confirmedSlot"]),
       )
     } catch (_: Exception) {
       null

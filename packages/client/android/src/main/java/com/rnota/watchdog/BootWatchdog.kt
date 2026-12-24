@@ -2,6 +2,7 @@ package com.rnota.watchdog
 
 import com.rnota.store.BundleStoreException
 import com.rnota.store.FileIo
+import com.rnota.store.OtaStateCodec
 import java.io.File
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -31,11 +32,25 @@ class BootWatchdog(
    *
    * If the previous status was [BootStatus.PENDING], the prior launch never
    * confirmed success → counts as an incomplete boot toward the failure threshold.
+   *
+   * [slotId] names the slot being launched. Counters recorded for a different slot are
+   * discarded, so a new update never inherits the failures of the one it replaces.
    */
-  fun beginBoot(): BootResult =
+  fun beginBoot(slotId: String? = null): BootResult =
     lock.withLock {
-      val previous = readStateLocked()
-      val next =
+      val stored = readStateLocked()
+      val previous =
+        if (slotId != null && stored.bootSlot != null && stored.bootSlot != slotId) {
+          stored.copy(
+            status = BootStatus.IDLE,
+            consecutiveFailures = 0,
+            lastFailureReason = BootFailureReason.NONE,
+            rollbackTarget = null,
+          )
+        } else {
+          stored
+        }
+      val counted =
         when (previous.status) {
           BootStatus.PENDING -> {
             val failures = previous.consecutiveFailures + 1
@@ -71,6 +86,15 @@ class BootWatchdog(
             )
           }
         }
+      val bootSlot = OtaStateCodec.sanitizeSlotId(slotId) ?: previous.bootSlot
+      // A slot that is being rolled back is no longer proven.
+      val discredited =
+        counted.status == BootStatus.ROLLBACK_REQUIRED && bootSlot == previous.confirmedSlot
+      val next =
+        counted.copy(
+          bootSlot = bootSlot,
+          confirmedSlot = previous.confirmedSlot.takeUnless { discredited },
+        )
       writeStateLocked(next)
       cached = next
       toResult(next)
@@ -88,6 +112,7 @@ class BootWatchdog(
           consecutiveFailures = 0,
           rollbackTarget = null,
           lastFailureReason = BootFailureReason.NONE,
+          confirmedSlot = previous.bootSlot ?: previous.confirmedSlot,
         )
       writeStateLocked(next)
       cached = next
@@ -122,10 +147,18 @@ class BootWatchdog(
     }
   }
 
-  /** Clears watchdog state to [BootState.EMPTY]. Does not touch `state.json` or slots. */
-  fun reset(): BootResult =
+  /**
+   * Clears counters and any recorded rollback. The confirmed slot is kept unless
+   * [forgetConfirmed] is set. Does not touch `state.json` or slots.
+   */
+  fun reset(forgetConfirmed: Boolean = false): BootResult =
     lock.withLock {
-      val next = BootState.EMPTY.copy(schemaVersion = config.supportedSchemaVersion)
+      val confirmed = if (forgetConfirmed) null else readStateLocked().confirmedSlot
+      val next =
+        BootState.EMPTY.copy(
+          schemaVersion = config.supportedSchemaVersion,
+          confirmedSlot = confirmed,
+        )
       writeStateLocked(next)
       cached = next
       toResult(next)

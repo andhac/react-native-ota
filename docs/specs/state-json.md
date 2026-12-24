@@ -23,10 +23,10 @@
 | Field | Type | Meaning |
 |---|---|---|
 | `schemaVersion` | int, required | Version of this schema. A reader encountering a **greater** value must treat the file as unusable (app-downgrade case). |
-| `installedBinaryVersion` | string \| null | `versionName` of the binary that wrote the state. Reserved for M6 (detect store-binary update → OTA state invalidation). |
+| `installedBinaryVersion` | string \| null | `versionName` of the binary that wrote the state. When it differs from the running binary, the boot coordinator (M6) clears all three slot references before resolving. |
 | `activeSlot` | slot-id \| null | Slot the resolver boots. `null` → embedded bundle. |
-| `pendingSlot` | slot-id \| null | Slot staged by M3, awaiting M6 watchdog promotion. **Never booted directly.** |
-| `previousSlot` | slot-id \| null | Rollback target for M6. |
+| `pendingSlot` | slot-id \| null | Slot staged by M3; M6 moves it to `activeSlot` at the start of the next launch. **Never booted directly.** |
+| `previousSlot` | slot-id \| null | Rollback target for M6: the last slot that confirmed a boot, or `null`. |
 
 **slot-id format:** `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` — no leading dot, no path separators. Anything else is treated as absent (defends against tampered/corrupt state pointing outside `slots/`).
 

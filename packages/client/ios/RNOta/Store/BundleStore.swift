@@ -19,6 +19,9 @@ public final class BundleStore: @unchecked Sendable {
 
   private var cachedState: BundleState = .empty
 
+  /// Version of the running binary, as configured.
+  public var installedBinaryVersion: String? { config.installedBinaryVersion }
+
   public init(config: BundleStoreConfig) {
     self.config = config
     self.io = config.fileIo

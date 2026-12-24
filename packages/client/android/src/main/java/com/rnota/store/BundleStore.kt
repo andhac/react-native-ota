@@ -27,6 +27,10 @@ class BundleStore(
   @Volatile
   private var cachedState: BundleState = BundleState.EMPTY
 
+  /** `versionName` of the running binary, as configured. */
+  val installedBinaryVersion: String?
+    get() = config.installedBinaryVersion
+
   /** Creates `<ota>/`, `slots/`, `boot.json`, and recovers `state.json` into a valid snapshot. */
   fun initialize() =
     lock.withLock {

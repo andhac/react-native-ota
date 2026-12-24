@@ -18,6 +18,10 @@ data class BootState(
    * Slot id, or "" for the embedded bundle; null when no rollback is in flight.
    */
   val rollbackTarget: String? = null,
+  /** Slot the attempt and failure counters belong to; null when unknown. */
+  val bootSlot: String? = null,
+  /** Last slot that confirmed a successful boot under this binary. */
+  val confirmedSlot: String? = null,
 ) {
   companion object {
     val EMPTY: BootState = BootState()

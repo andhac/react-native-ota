@@ -2,6 +2,7 @@
 
 > Milestone: **MS2** — Boot Watchdog only.  
 > Does **not** perform rollback, RN host wiring, or TurboModules.
+> [BOOT_LIFECYCLE.md](BOOT_LIFECYCLE.md) describes how it is driven during a launch.
 
 Sources:
 
@@ -62,6 +63,8 @@ If markBootSuccessful never runs:
 | `consecutiveFailures` | Incomplete boots since last success |
 | `lastFailureReason` | Diagnostics |
 | `rollbackTarget` | Optional. Present while a rollback is unacknowledged: slot id, or `""` for embedded |
+| `bootSlot` | Optional. Slot the attempt and failure counters belong to |
+| `confirmedSlot` | Optional. Last slot that confirmed a successful boot |
 
 Writes are atomic: `boot.json.tmp` → fsync → rename (same `FileIo` as the Store).
 
@@ -73,12 +76,12 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 
 | Method | Behavior |
 |---|---|
-| `beginBoot()` | Start attempt; detect incomplete prior pending |
+| `beginBoot(slotId?)` | Start attempt; detect incomplete prior pending. A different `slotId` than recorded starts from zero failures |
 | `markBootSuccessful()` | Confirm current attempt |
 | `currentStatus()` | Current `BootStatus` |
 | `requiresRollback()` | `true` iff `rollback_required` |
 | `beginRollback(targetSlotId)` | Record a rollback target before the Rollback Engine moves pointers |
-| `reset()` | Clear to idle / zeros, including `rollbackTarget` (does not touch Store) |
+| `reset(forgetConfirmed = false)` | Clear to idle / zeros, including `rollbackTarget` and `bootSlot`; keeps `confirmedSlot` unless asked (does not touch Store) |
 
 ---
 
@@ -88,7 +91,8 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 2. Corrupt / missing / future-schema `boot.json` → behave as empty (read path); next write persists a valid file.
 3. Default `maxFailedAttempts = 2` (ARCHITECTURE.md M6).
 4. Deterministic: same file bytes → same `requiresRollback()` / status.
-5. `rollbackTarget` survives `beginBoot()` and is cleared by `markBootSuccessful()` and `reset()`.
+5. `rollbackTarget` survives `beginBoot()` for the same slot and is cleared by `markBootSuccessful()`, `reset()` and a `beginBoot()` for a different slot.
+6. `confirmedSlot` is dropped when that slot reaches `rollback_required`.
 
 ---
 

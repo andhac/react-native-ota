@@ -281,7 +281,7 @@ MS1
 
 ### Acceptance criteria
 - [ ] First boot of pending slot records attempt before path return
-- [ ] `notifyAppReady` promotes pending → active, clears attempts, sets previous
+- [ ] A launch promotes pending → active and sets previous to the last confirmed slot; `notifyAppReady` confirms it and clears attempts
 - [ ] Attempts ≥ threshold without confirm → pointer to previous/embedded; bad slot quarantined
 - [ ] Clean user-kill before ready does **not** falsely roll back when exit-reason APIs allow; otherwise documented conservative default
 - [ ] Rollback target missing → embedded
