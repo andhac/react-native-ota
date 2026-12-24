@@ -1,7 +1,50 @@
 # Example app
 
-Placeholder for the RN 0.82 example app that will wire `react-native-ota` against a local `@rnota/server` instance.
+A bare React Native 0.89.1 app that wires `react-native-ota` as
+[RUNTIME.md](../packages/client/docs/RUNTIME.md) describes, for trying it on devices.
 
-Created in MS0 as a workspace reservation. The real app is implemented in **MS9**.
+**Not built natively yet:** the JavaScript typechecks and bundles; neither the Android nor the iOS
+app has been compiled or run.
 
-See [docs/ROADMAP.md](../docs/ROADMAP.md) and [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) §7.
+Use **release builds**. A debug build never launches a downloaded bundle.
+
+## Set up
+
+From the repository root (Node 22.13 or newer):
+
+```bash
+npm ci && npm run build
+```
+
+## OTA public key
+
+The app builds without a key; OTA is then off and the reason is logged under `RNOta`.
+
+Put the public key (64 hex digits, comma separated for more than one) in
+`example/.dev-keys/public-key.hex`, which git ignores, and rebuild. It can also be passed to one
+build: `-PrnotaPublicKeys=…` for Gradle, `RNOTA_PUBLIC_KEYS=…` for `xcodebuild`.
+
+The private half never belongs in this repository. Never use the RFC 8032 test key from
+`packages/protocol/fixtures`.
+
+## Server address
+
+The app asks `http://127.0.0.1:8787` (`src/otaConfig.ts`). The server is not written yet.
+
+Plain HTTP is allowed to `localhost` and `127.0.0.1` only (debug Android builds allow any host, for
+Metro). On Android forward the port from the device to this machine:
+
+```bash
+adb reverse tcp:8787 tcp:8787
+```
+
+The iOS simulator reaches this machine directly. A physical iPhone needs an HTTPS server.
+
+## Signing
+
+The Android release build is signed with the React Native template's **public** debug keystore
+(`android/app/debug.keystore`). Never ship an app signed this way.
+
+## Publishing another version
+
+`src/release.ts` holds the label and picture that tell one release from another.

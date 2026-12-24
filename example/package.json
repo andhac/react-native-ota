@@ -2,9 +2,31 @@
   "name": "react-native-ota-example",
   "private": true,
   "version": "0.0.0",
-  "description": "Example RN app for react-native-ota (reserved — implemented in MS9)",
+  "description": "Bare React Native app for trying react-native-ota on devices",
   "scripts": {
-    "typecheck": "echo \"example app reserved for MS9 — skipping typecheck\"",
-    "build": "echo \"example app reserved for MS9 — skipping build\""
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-native": "0.89.1",
+    "react-native-ota": "*",
+    "react-native-safe-area-context": "^5.5.2"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/metro-config": "0.89.1",
+    "@react-native/typescript-config": "0.89.1",
+    "@types/react": "19.3.4"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
