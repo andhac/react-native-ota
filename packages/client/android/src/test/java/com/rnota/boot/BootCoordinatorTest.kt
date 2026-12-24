@@ -8,11 +8,13 @@ import com.rnota.store.BundleState
 import com.rnota.store.BundleStore
 import com.rnota.store.BundleStoreConfig
 import com.rnota.store.BundleStoreException
+import com.rnota.store.BundleStoreUnloadedTest
 import com.rnota.store.ControllableFileIo
 import com.rnota.store.FileIo
 import com.rnota.watchdog.BootStatus
 import com.rnota.watchdog.BootWatchdog
 import com.rnota.watchdog.BootWatchdogConfig
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -241,6 +243,53 @@ class BootCoordinatorTest {
     val (coordinator, _) = launch(watchdogIo = io)
     io.failWriteWithDiskFull = true
     assertThrows(BundleStoreException.DiskFull::class.java) { coordinator.notifyAppReady() }
+  }
+
+  @Test
+  fun unreadableState_bootsEmbeddedAndLeavesTheRollbackDue() {
+    makeRollbackDue()
+    val bootFile = File(otaDir, "boot.json")
+    val before = bootFile.readBytes()
+
+    val (coordinator, result) = launch(storeIo = BundleStoreUnloadedTest.UnreadableState)
+    assertEmbedded(result)
+    assertFalse(coordinator.notifyAppReady())
+    assertArrayEquals(before, bootFile.readBytes())
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+
+    assertOta("rel-a", launch().second)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun unreadableState_failsEveryRollbackCall() {
+    makeRollbackDue()
+    val bootFile = File(otaDir, "boot.json")
+    val before = bootFile.readBytes()
+    val engine = RollbackEngine(store(BundleStoreUnloadedTest.UnreadableState), watchdog())
+    val calls =
+      listOf<() -> Unit>(
+        { engine.currentRollbackDecision() },
+        { engine.canRollback() },
+        { engine.rollbackIfNeeded() },
+        { engine.rollbackToPrevious() },
+        { engine.rollbackToEmbedded() },
+      )
+
+    calls.forEach { assertThrows(BundleStoreException.IoFailure::class.java) { it() } }
+
+    assertArrayEquals(before, bootFile.readBytes())
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  /** `rel-b` is active, `rel-a` is the fallback and the watchdog requires a rollback. */
+  private fun makeRollbackDue() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch()
+    watchdog().beginBoot("rel-b")
+    assertTrue(watchdog().requiresRollback())
   }
 
   private fun store(

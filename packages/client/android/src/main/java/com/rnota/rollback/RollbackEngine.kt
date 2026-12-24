@@ -12,7 +12,8 @@ import kotlin.concurrent.withLock
  * Performs pointer flips on [BundleStore] when [BootWatchdog] reports failure
  * (or when an explicit rollback API is called). Never deletes slots or runs GC.
  *
- * Uses only Bundle Store public APIs for `state.json` mutations.
+ * Uses only Bundle Store APIs for `state.json`. Every call throws when that file exists but
+ * cannot be read: an unreadable state must not be mistaken for one that is already rolled back.
  */
 class RollbackEngine(
   private val store: BundleStore,
@@ -29,7 +30,7 @@ class RollbackEngine(
       if (!watchdog.requiresRollback()) {
         return RollbackDecision.NO_ACTION
       }
-      val state = store.peekState()
+      val state = store.readStateStrict()
       if (interruptedTransition(state) != null) {
         return RollbackDecision.NO_ACTION
       }
@@ -42,7 +43,7 @@ class RollbackEngine(
    */
   fun canRollback(): Boolean =
     lock.withLock {
-      val state = store.peekState()
+      val state = store.readStateStrict()
       usablePrevious(state) != null || state.activeSlot != null || state.pendingSlot != null
     }
 
@@ -56,10 +57,10 @@ class RollbackEngine(
         return@withLock noOp(
           decision = RollbackDecision.NO_ACTION,
           reason = RollbackReason.NOT_REQUIRED,
-          state = store.peekState(),
+          state = store.readStateStrict(),
         )
       }
-      val state = store.peekState()
+      val state = store.readStateStrict()
       applyDecision(
         plan = interruptedTransition(state) ?: decideTarget(state),
         trigger = RollbackReason.WATCHDOG_REQUIRED,
@@ -69,7 +70,7 @@ class RollbackEngine(
   /** Explicitly activate previous (or embedded if previous unusable). */
   fun rollbackToPrevious(): RollbackResult =
     lock.withLock {
-      val state = store.peekState()
+      val state = store.readStateStrict()
       val plan = interruptedTransition(state) ?: decideTarget(state)
       val reason =
         when {
@@ -164,7 +165,7 @@ class RollbackEngine(
     plan: TargetPlan,
     trigger: RollbackReason,
   ): RollbackResult {
-    val before = store.peekState()
+    val before = store.readStateStrict()
     val from = before.activeSlot
     val already =
       before.activeSlot == plan.toSlotId &&
@@ -203,7 +204,6 @@ class RollbackEngine(
 
     watchdog.reset()
 
-    val after = store.peekState()
     val reason =
       when {
         trigger == RollbackReason.WATCHDOG_REQUIRED && plan.previousMissing ->
@@ -223,7 +223,7 @@ class RollbackEngine(
       reason = reason,
       fromSlotId = from,
       toSlotId = plan.toSlotId,
-      activeSlotAfter = after.activeSlot,
+      activeSlotAfter = plan.toSlotId,
       pendingCleared = true,
     )
   }

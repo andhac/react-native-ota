@@ -120,7 +120,7 @@ class BundleStoreUnloadedTest {
     }
   }
 
-  private object UnreadableState : FileIo by FileIo.DEFAULT {
+  internal object UnreadableState : FileIo by FileIo.DEFAULT {
     override fun readBytes(file: File): ByteArray =
       if (file.name == OtaPaths.STATE_FILE_NAME) {
         throw IOException("simulated read failure")

@@ -188,6 +188,10 @@ class BundleStore(
 
   fun assetsDirectory(slotId: String): File = File(slotDirectory(slotId), OtaPaths.ASSETS_DIR_NAME)
 
+  /**
+   * Snapshot of what this instance last loaded or wrote: [BundleState.EMPTY] until then, and
+   * stale if another instance has written since. Not for deciding what to change.
+   */
   fun currentState(): BundleState = lock.withLock { cachedState }
 
   /**
@@ -197,16 +201,19 @@ class BundleStore(
    * payloads yield [BundleState.EMPTY] (no active slot → embedded).
    */
   fun peekState(): BundleState =
+    try {
+      readStateStrict()
+    } catch (_: Exception) {
+      BundleState.EMPTY
+    }
+
+  /**
+   * Like [peekState], but throws when `state.json` exists and cannot be read. For callers that
+   * go on to change pointers or boot history, where "unreadable" must not look like "empty".
+   */
+  internal fun readStateStrict(): BundleState =
     lock.withLock {
-      if (!io.exists(stateFile) || !io.isFile(stateFile)) {
-        return@withLock BundleState.EMPTY
-      }
-      try {
-        OtaStateCodec.decode(io.readBytes(stateFile), config.supportedSchemaVersion)
-          ?: BundleState.EMPTY
-      } catch (_: Exception) {
-        BundleState.EMPTY
-      }
+      decodeStateFileLocked() ?: BundleState.EMPTY
     }
 
   /** True when `slots/<id>/bundle.hbc` exists as a regular file. Read-only. */
@@ -254,23 +261,7 @@ class BundleStore(
   }
 
   private fun readAndRecoverLocked(): BundleState {
-    val loaded =
-      if (!io.exists(stateFile) || !io.isFile(stateFile)) {
-        null
-      } else {
-        // A file that cannot be read is not a corrupt file: resetting it would lose the pointers.
-        val bytes =
-          try {
-            io.readBytes(stateFile)
-          } catch (e: Exception) {
-            throw BundleStoreException.IoFailure("Cannot read state.json", e)
-          }
-        try {
-          OtaStateCodec.decode(bytes, config.supportedSchemaVersion)
-        } catch (e: Exception) {
-          null
-        }
-      }
+    val loaded = decodeStateFileLocked()
 
     val base = loaded ?: BundleState.EMPTY.copy(installedBinaryVersion = config.installedBinaryVersion)
     val recovered = sanitizeReferences(base)
@@ -289,6 +280,25 @@ class BundleStore(
       writeStateLocked(toPersist)
     }
     return toPersist
+  }
+
+  /** Null when the file is missing or corrupt; throws when it exists but cannot be read. */
+  private fun decodeStateFileLocked(): BundleState? {
+    if (!io.exists(stateFile) || !io.isFile(stateFile)) {
+      return null
+    }
+    // A file that cannot be read is not a corrupt file: treating it so would lose the pointers.
+    val bytes =
+      try {
+        io.readBytes(stateFile)
+      } catch (e: Exception) {
+        throw BundleStoreException.IoFailure("Cannot read state.json", e)
+      }
+    return try {
+      OtaStateCodec.decode(bytes, config.supportedSchemaVersion)
+    } catch (_: Exception) {
+      null
+    }
   }
 
   private fun sanitizeReferences(state: BundleState): BundleState {

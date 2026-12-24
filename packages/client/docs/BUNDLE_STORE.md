@@ -110,6 +110,15 @@ M1 Resolver    --reads--->  state.json + stat(active bundle)   [not in this mile
 
 **GC retention:** keep `active` + `previous` + at most one `pending`; delete everything else.
 
+**One instance per process (requirement for M3):** the Update Manager must use the same
+`BundleStore` object as the boot coordinator. Instances do not share a lock, so two writing at once
+can lose a change.
+
+**Reads:** `peekState()` reports a missing, corrupt or unreadable file as empty, which suits the
+resolver. Code that goes on to change pointers or boot history uses `readStateStrict()`, which
+throws if the file cannot be read. `currentState()` is only a snapshot of what the instance last
+loaded or wrote.
+
 ---
 
 ## Running tests

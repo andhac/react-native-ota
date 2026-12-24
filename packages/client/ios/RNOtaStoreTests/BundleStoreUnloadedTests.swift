@@ -131,7 +131,7 @@ final class BundleStoreUnloadedTests: XCTestCase {
   private func stateFile() -> URL { otaDir.appendingPathComponent(OtaPaths.stateFileName) }
 }
 
-private struct UnreadableState: FileIo {
+struct UnreadableState: FileIo {
   private let real = RealFileIo()
 
   func readData(from file: URL) throws -> Data {
