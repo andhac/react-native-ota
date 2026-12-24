@@ -7,7 +7,11 @@
     "android": "react-native run-android",
     "ios": "react-native run-ios",
     "start": "react-native start",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "ota:keys": "node server/keys.mjs",
+    "ota:publish": "node server/publish.mjs",
+    "ota:serve": "node server/serve.mjs",
+    "ota:offer": "node server/offer.mjs"
   },
   "dependencies": {
     "react": "19.3.0",

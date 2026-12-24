@@ -28,4 +28,21 @@ const config = {
   },
 };
 
+/**
+ * `server/publish.mjs` bundles a new version without editing a tracked file: it writes the version's
+ * label and picture elsewhere, and names them here to take the place of `src/release.ts`.
+ */
+const published = process.env.RNOTA_RELEASE_FILE;
+if (published) {
+  const builtIn = path.join(__dirname, 'src', 'release.ts');
+  config.resolver.resolveRequest = (context, moduleName, platform) => {
+    const found = context.resolveRequest(context, moduleName, platform);
+    return found.type === 'sourceFile' && found.filePath === builtIn
+      ? { type: 'sourceFile', filePath: published }
+      : found;
+  };
+  // The files were written a moment ago, which a file watcher service may not have seen yet.
+  config.resolver.useWatchman = false;
+}
+
 module.exports = mergeConfig(defaults, config);

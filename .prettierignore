@@ -11,3 +11,4 @@ ios/Pods
 CHANGELOG.md
 packages/protocol/fixtures
 example/ios/**/Contents.json
+example/releases
