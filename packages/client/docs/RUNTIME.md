@@ -3,7 +3,8 @@
 > The host app's way in: reads the native configuration, owns the one Bundle Store, Watchdog, Boot
 > Coordinator and Installer of the process, and answers which bundle to load.\
 > JavaScript reaches it through the `RNOta` TurboModule (see [JS_API.md](JS_API.md)).
-> **No app has been built with the library yet**, so do not ship it before the device checks.
+> **Only partly tried** (see Known limits): no update has run on a device and nothing has run on iOS,
+> so do not ship it before the device checks.
 
 Sources:
 
@@ -108,8 +109,10 @@ the whole configuration.
 
 - **To settle before production:** a background start that creates the React host but never calls
   `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
-- Nothing has run in an app, on a device or on an emulator.
-  - Android: the glue is type-checked against `android.jar`, react-android 0.89.1 and the generated
-    spec. `android/build.gradle` has never been run.
+- No update has been installed, launched or rolled back on a device or emulator.
+  - Android: the [example app](../../../example) builds in release (React Native 0.89.1, Android
+    Gradle plugin 9.2.1, arm64) and starts on one phone with Android 17. Without a key OTA is off and
+    says why; with one, `getCurrentRelease` and `notifyAppReady` answer, also with minification on.
+    Not tried: a debug build, Android below 17, an app outside this repository.
   - iOS: the Swift is compiled for macOS only. `RNOtaModule.mm` is syntax-checked against the
     generated spec with stand-in React headers. The podspec has not been through `pod install`.

@@ -3,8 +3,8 @@
 A bare React Native 0.89.1 app that wires `react-native-ota` as
 [RUNTIME.md](../packages/client/docs/RUNTIME.md) describes, for trying it on devices.
 
-**Not built natively yet:** the JavaScript typechecks and bundles; neither the Android nor the iOS
-app has been compiled or run.
+**Android:** the release build (arm64) has run on a phone with Android 17: it shows v1 and its
+picture. No update has been tried, as there is no server yet. **iOS:** not built yet.
 
 Use **release builds**. A debug build never launches a downloaded bundle.
 
@@ -15,6 +15,23 @@ From the repository root (Node 22.13 or newer):
 ```bash
 npm ci && npm run build
 ```
+
+## Build for Android
+
+Needs JDK 17 and the Android SDK (platform 37, build-tools 37, NDK 28.2):
+
+```bash
+cd example/android
+./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+Then, from the same folder, on a connected phone:
+
+```bash
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Leave out `-PreactNativeArchitectures` to build for every architecture (not tried).
 
 ## OTA public key
 
