@@ -69,6 +69,14 @@ On `initialize()` / `loadState()`:
 3. Sanitize each pointer: invalid slot-id → `null`; missing or non-committed slot → `null`.
 4. If anything changed, rewrite `state.json` atomically.
 
+A `state.json` that exists but cannot be read is not treated as corrupt: recovery fails with an
+I/O error and leaves the file alone.
+
+Every change that depends on the current pointers (`setActiveSlot`, `setPendingSlot`,
+`setPreviousSlot`, `deleteSlot`, `garbageCollect`) reads `state.json` again and runs this recovery
+first, so it works on a store that was never loaded and sees writes made by another instance.
+Instances do not share a lock, so two of them must not write at the same time.
+
 Invariant after recovery: every non-null pointer references a committed slot, or the pointer is cleared (embedded bundle remains the ultimate fallback once M1 exists).
 
 Crash injection tests cover: after temp write, after fsync, before rename, after rename.
@@ -101,6 +109,15 @@ M1 Resolver    --reads--->  state.json + stat(active bundle)   [not in this mile
 **Activation rule:** no slot becomes `activeSlot` until another module calls `setActiveSlot` on a **committed** slot. `createSlot` alone never activates.
 
 **GC retention:** keep `active` + `previous` + at most one `pending`; delete everything else.
+
+**One instance per process (requirement for M3):** the Update Manager must use the same
+`BundleStore` object as the boot coordinator. Instances do not share a lock, so two writing at once
+can lose a change.
+
+**Reads:** `peekState()` reports a missing, corrupt or unreadable file as empty, which suits the
+resolver. Code that goes on to change pointers or boot history uses `readStateStrict()`, which
+throws if the file cannot be read. `currentState()` is only a snapshot of what the instance last
+loaded or wrote.
 
 ---
 

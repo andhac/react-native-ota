@@ -28,7 +28,7 @@ Never deletes slots. Never runs GC. Never edits files outside Store APIs.
 ```
 rollbackIfNeeded():
   if !watchdog.requiresRollback() → NO_ACTION / NOT_REQUIRED
-  else apply (interrupted transition, else decideTarget(peekState()))
+  else apply (interrupted transition, else decideTarget(readStateStrict()))
 
 decideTarget(state):
   if previousSlot usable (dir + bundle.hbc) → ROLLBACK_TO_PREVIOUS
@@ -69,6 +69,13 @@ Each row has a fault-injection test on both platforms (`RollbackRetryTest`, `Rol
 The engine still writes only through Bundle Store and Boot Watchdog APIs.
 
 ---
+
+## Unreadable `state.json`
+
+Every call below throws when the file exists but cannot be read, and changes neither `state.json`
+nor `boot.json`. A lenient read would look like "already at the embedded bundle", and the engine
+would reset the watchdog while the bad slot is still active. A missing or corrupt file still counts
+as empty.
 
 ## Public API
 

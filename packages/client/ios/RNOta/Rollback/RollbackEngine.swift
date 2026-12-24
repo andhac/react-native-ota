@@ -1,7 +1,9 @@
 import Foundation
 
 /// Rollback Engine — flips Bundle Store pointers when the Watchdog requires recovery.
-/// Never deletes slots or runs GC. Uses only Bundle Store public APIs for `state.json`.
+/// Never deletes slots or runs GC. Uses only Bundle Store APIs for `state.json`. Every call throws
+/// when that file exists but cannot be read: an unreadable state must not be mistaken for one that
+/// is already rolled back.
 public final class RollbackEngine: @unchecked Sendable {
   private let store: BundleStore
   private let watchdog: BootWatchdog
@@ -12,18 +14,18 @@ public final class RollbackEngine: @unchecked Sendable {
     self.watchdog = watchdog
   }
 
-  public func currentRollbackDecision() -> RollbackDecision {
-    withLock {
+  public func currentRollbackDecision() throws -> RollbackDecision {
+    try withLock {
       guard watchdog.requiresRollback() else { return .noAction }
-      let state = store.peekState()
+      let state = try store.readStateStrict()
       if interruptedTransition(state) != nil { return .noAction }
       return decideTarget(state).decision
     }
   }
 
-  public func canRollback() -> Bool {
-    withLock {
-      let state = store.peekState()
+  public func canRollback() throws -> Bool {
+    try withLock {
+      let state = try store.readStateStrict()
       return usablePrevious(state) != nil || state.activeSlot != nil || state.pendingSlot != nil
     }
   }
@@ -31,7 +33,7 @@ public final class RollbackEngine: @unchecked Sendable {
   @discardableResult
   public func rollbackIfNeeded() throws -> RollbackResult {
     try withLock {
-      let state = store.peekState()
+      let state = try store.readStateStrict()
       guard watchdog.requiresRollback() else {
         return noOp(decision: .noAction, reason: .notRequired, state: state)
       }
@@ -45,7 +47,7 @@ public final class RollbackEngine: @unchecked Sendable {
   @discardableResult
   public func rollbackToPrevious() throws -> RollbackResult {
     try withLock {
-      let state = store.peekState()
+      let state = try store.readStateStrict()
       let plan = interruptedTransition(state) ?? decideTarget(state)
       let reason: RollbackReason
       if plan.previousMissing {
@@ -129,7 +131,7 @@ public final class RollbackEngine: @unchecked Sendable {
   }
 
   private func applyDecision(plan: TargetPlan, trigger: RollbackReason) throws -> RollbackResult {
-    let before = store.peekState()
+    let before = try store.readStateStrict()
     let from = before.activeSlot
     let already =
       before.activeSlot == plan.toSlotId &&
@@ -167,7 +169,6 @@ public final class RollbackEngine: @unchecked Sendable {
     )
     _ = try watchdog.reset()
 
-    let after = store.peekState()
     let reason: RollbackReason
     if (trigger == .watchdogRequired || trigger == .explicitPrevious) && plan.previousMissing {
       reason = .previousMissing
@@ -183,7 +184,7 @@ public final class RollbackEngine: @unchecked Sendable {
       reason: reason,
       fromSlotId: from,
       toSlotId: plan.toSlotId,
-      activeSlotAfter: after.activeSlot,
+      activeSlotAfter: plan.toSlotId,
       pendingCleared: true
     )
   }

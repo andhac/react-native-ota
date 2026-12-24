@@ -65,8 +65,9 @@ class BootCoordinator(
 
   /** A bundle built for the previous store binary must not run on this one. */
   private fun invalidateAfterBinaryUpdate() {
+    // Also the gate for the whole launch: an unreadable state throws before boot.json changes.
+    val state = store.readStateStrict()
     val current = store.installedBinaryVersion ?: return
-    val state = store.peekState()
     val written = state.installedBinaryVersion ?: return
     if (written == current) {
       return
@@ -84,7 +85,7 @@ class BootCoordinator(
   }
 
   private fun promotePending() {
-    val state = store.peekState()
+    val state = store.readStateStrict()
     val pending = state.pendingSlot ?: return
     if (pending == state.activeSlot) {
       store.saveState(state.copy(pendingSlot = null))

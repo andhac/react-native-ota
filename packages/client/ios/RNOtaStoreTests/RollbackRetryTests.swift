@@ -109,7 +109,7 @@ final class RollbackRetryTests: XCTestCase {
   /// Relaunch: fresh objects read everything from disk.
   private func assertRetryOnlyAcknowledges(_ restored: String) throws {
     let engine = RollbackEngine(store: makeStore(), watchdog: makeWatchdog())
-    XCTAssertEqual(engine.currentRollbackDecision(), .noAction)
+    XCTAssertEqual(try engine.currentRollbackDecision(), .noAction)
     let result = try engine.rollbackIfNeeded()
     XCTAssertFalse(result.performed)
     XCTAssertEqual(result.reason, .alreadyAtTarget)

@@ -58,8 +58,9 @@ public final class BootCoordinator: @unchecked Sendable {
 
   /// A bundle built for the previous store binary must not run on this one.
   private func invalidateAfterBinaryUpdate() throws {
+    // Also the gate for the whole launch: an unreadable state throws before boot.json changes.
+    let state = try store.readStateStrict()
     guard let current = store.installedBinaryVersion else { return }
-    let state = store.peekState()
     guard let written = state.installedBinaryVersion, written != current else { return }
     // Watchdog first: if the process dies in between, the version still differs next launch.
     try watchdog.reset(forgetConfirmed: true)
@@ -72,7 +73,7 @@ public final class BootCoordinator: @unchecked Sendable {
   }
 
   private func promotePending() throws {
-    var state = store.peekState()
+    var state = try store.readStateStrict()
     guard let pending = state.pendingSlot else { return }
     if pending == state.activeSlot {
       state.pendingSlot = nil

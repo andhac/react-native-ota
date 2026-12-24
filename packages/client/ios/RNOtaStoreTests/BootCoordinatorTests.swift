@@ -211,7 +211,48 @@ final class BootCoordinatorTests: XCTestCase {
     XCTAssertThrowsError(try coordinator.notifyAppReady())
   }
 
+  func testUnreadableStateBootsEmbeddedAndLeavesTheRollbackDue() throws {
+    try makeRollbackDue()
+    let bootFile = otaDir.appendingPathComponent("boot.json")
+    let before = try Data(contentsOf: bootFile)
+
+    let (coordinator, result) = launch(storeIo: UnreadableState())
+    assertEmbedded(result)
+    XCTAssertFalse(try coordinator.notifyAppReady())
+    XCTAssertEqual(try Data(contentsOf: bootFile), before)
+    assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
+
+    assertOta("rel-a", launch().1)
+    assertPointers(active: "rel-a", pending: nil, previous: nil)
+  }
+
+  func testUnreadableStateFailsEveryRollbackCall() throws {
+    try makeRollbackDue()
+    let bootFile = otaDir.appendingPathComponent("boot.json")
+    let before = try Data(contentsOf: bootFile)
+    let engine = RollbackEngine(store: makeStore(UnreadableState()), watchdog: makeWatchdog())
+
+    XCTAssertThrowsError(try engine.currentRollbackDecision())
+    XCTAssertThrowsError(try engine.canRollback())
+    XCTAssertThrowsError(try engine.rollbackIfNeeded())
+    XCTAssertThrowsError(try engine.rollbackToPrevious())
+    XCTAssertThrowsError(try engine.rollbackToEmbedded())
+
+    XCTAssertEqual(try Data(contentsOf: bootFile), before)
+    assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
+  }
+
   // MARK: - Helpers
+
+  /// `rel-b` is active, `rel-a` is the fallback and the watchdog requires a rollback.
+  private func makeRollbackDue() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    _ = launch()
+    try makeWatchdog().beginBoot(slotId: "rel-b")
+    XCTAssertTrue(makeWatchdog().requiresRollback())
+  }
 
   private func makeStore(_ io: FileIo = RealFileIo(), version: String = "1.0.0") -> BundleStore {
     BundleStore(
