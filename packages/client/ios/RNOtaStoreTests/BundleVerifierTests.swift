@@ -226,8 +226,11 @@ final class BundleVerifierTests: XCTestCase {
     let manifest = """
     {
       "schemaVersion": 1,
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       "runtimeVersion": "1.0.0",
-      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)" },
+      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
       "assets": []
     }
     """
@@ -274,7 +277,8 @@ final class BundleVerifierTests: XCTestCase {
 
   func testVerifySlotModifiedBundleRejects() throws {
     let slot = try setupSignedSlot(name: "modified")
-    try Data("tampered-after-sign".utf8).write(to: slot.appendingPathComponent("bundle.hbc"))
+    // Same length as the signed bundle, so only the hash can tell.
+    try Data("PAYLOAD-modified".utf8).write(to: slot.appendingPathComponent("bundle.hbc"))
 
     let result = verifier.verifySlot(
       slotDirectory: slot,
@@ -335,9 +339,12 @@ final class BundleVerifierTests: XCTestCase {
     let manifest = """
     {
       "schemaVersion": 1,
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       "runtimeVersion": "1.0.0",
-      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)" },
-      "assets": [ { "path": "assets/icon.png", "sha256": "\(wrongAssetHash)" } ]
+      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
+      "assets": [ { "path": "assets/icon.png", "sha256": "\(wrongAssetHash)", "size": 10 } ]
     }
     """
     try Data(manifest.utf8).write(to: slot.appendingPathComponent("manifest.json"))
@@ -360,8 +367,12 @@ final class BundleVerifierTests: XCTestCase {
     let manifest = """
     {
       "schemaVersion": 1,
-      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)" },
-      "assets": [ { "path": "../escape.png", "sha256": "\(String(repeating: "a", count: 64))" } ]
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "runtimeVersion": "1.0.0",
+      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
+      "assets": [ { "path": "../escape.png", "sha256": "\(String(repeating: "a", count: 64))", "size": 1 } ]
     }
     """
     try Data(manifest.utf8).write(to: slot.appendingPathComponent("manifest.json"))
@@ -401,7 +412,11 @@ final class BundleVerifierTests: XCTestCase {
     let manifest = """
     {
       "schemaVersion": 1,
-      "bundle": { "file": "other.hbc", "sha256": "\(bundleHash)" },
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      "runtimeVersion": "1.0.0",
+      "bundle": { "file": "other.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
       "assets": []
     }
     """
@@ -424,13 +439,16 @@ final class BundleVerifierTests: XCTestCase {
     let pretty = """
     {
       "schemaVersion": 1,
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       "runtimeVersion": "1.0.0",
-      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)" },
+      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
       "assets": []
     }
     """
     let compact =
-      "{\"schemaVersion\":1,\"runtimeVersion\":\"1.0.0\",\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"\(bundleHash)\"},\"assets\":[]}"
+      "{\"schemaVersion\":1,\"releaseId\":\"rel-1\",\"sequence\":1,\"package\":{\"size\":1,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"runtimeVersion\":\"1.0.0\",\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"\(bundleHash)\",\"size\":\(bundleContent.count)},\"assets\":[]}"
     try Data(pretty.utf8).write(to: slot.appendingPathComponent("manifest.json"))
     try writeSignature(slot: slot, manifest: pretty)
 
@@ -462,8 +480,11 @@ final class BundleVerifierTests: XCTestCase {
     let manifest = """
     {
       "schemaVersion": 1,
+      "releaseId": "rel-1",
+      "sequence": 1,
+      "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       "runtimeVersion": "\(runtimeVersion)",
-      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)" },
+      "bundle": { "file": "bundle.hbc", "sha256": "\(bundleHash)", "size": \(try Data(contentsOf: slot.appendingPathComponent("bundle.hbc")).count) },
       "assets": []
     }
     """

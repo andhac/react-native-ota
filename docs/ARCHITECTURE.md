@@ -427,9 +427,8 @@ GET /v1/device/update
   "release": {
     "id": "…", "runtime_version": "0.82.1-hermes",
     "mandatory": false, "install_mode": "ON_NEXT_RESTART",
-    "package": { "url": "https://cdn…/packages/<sha256>.zip",
-                 "size": 4194304, "hash": "<sha256>" },
-    "manifest": { …full signed manifest… },
+    "package": { "url": "https://cdn…/packages/<sha256>.zip" },  # size and hash are signed
+    "manifest": "<exact text of manifest.json>",
     "signature": "<base64 ed25519>"
   }
 }

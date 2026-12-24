@@ -22,6 +22,8 @@ enum VerificationFailureReason: Equatable {
   case runtimeMismatch
   case pathUnsafe
   case bundleFilenameMismatch
+  /// The signed releaseId is not the release being installed.
+  case releaseMismatch
   case internalError
 }
 
@@ -175,6 +177,13 @@ enum Ed25519Verifier {
 struct AssetEntry: Equatable {
   let relativePath: String
   let sha256Hex: String
+  let sizeBytes: Int64
+}
+
+/// Outcome of `BundleVerifier.verifyManifest`.
+enum ManifestVerification: Equatable {
+  case verified(ParsedManifest)
+  case rejected(VerificationFailureReason, String?)
 }
 
 /// Security gate for OTA bundles — validation only, never activation.
@@ -297,6 +306,46 @@ final class BundleVerifier {
     )
   }
 
+  /// Verifies a manifest and its detached signature before anything is downloaded.
+  ///
+  /// `runtimeVersion` is the running binary's, and `expectedReleaseId` the release being installed.
+  func verifyManifest(
+    manifestBytes: Data,
+    signatureBase64: String?,
+    trustedPublicKeys: [Data],
+    expectedReleaseId: String,
+    runtimeVersion: String
+  ) -> ManifestVerification {
+    let manifest: ParsedManifest
+    switch ManifestCodec.parse(manifestBytes) {
+    case let .ok(parsed): manifest = parsed
+    case let .err(reason, message): return .rejected(reason, message)
+    }
+
+    let encoded = signatureBase64?.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n"))
+    guard !trustedPublicKeys.isEmpty, let encoded, !encoded.isEmpty else {
+      return .rejected(.signatureMissing, nil)
+    }
+    guard let signature = Ed25519Verifier.decodeBase64Signature(encoded) else {
+      return .rejected(.malformedSignature, nil)
+    }
+    guard verifySignatureWithAnyKey(
+      message: manifest.signingPayloadBytes,
+      signature: signature,
+      publicKeys: trustedPublicKeys
+    ) else {
+      return .rejected(.signatureInvalid, nil)
+    }
+
+    guard manifest.releaseId.utf8.elementsEqual(expectedReleaseId.utf8) else {
+      return .rejected(.releaseMismatch, nil)
+    }
+    guard matchesRuntime(manifest.runtimeVersion, runtimeVersion) else {
+      return .rejected(.runtimeMismatch, nil)
+    }
+    return .verified(manifest)
+  }
+
   func verifySlot(
     slotDirectory: URL,
     trustedPublicKeys: [Data],
@@ -378,7 +427,7 @@ final class BundleVerifier {
       return .rejected(
         reason: .runtimeMismatch,
         expectedSha256Hex: parsed!.bundleSha256Hex,
-        message: "runtimeVersion mismatch: manifest=\(parsed!.runtimeVersion ?? "none") running=\(running)"
+        message: "runtimeVersion mismatch: manifest=\(parsed!.runtimeVersion) running=\(running)"
       )
     }
 
@@ -387,7 +436,8 @@ final class BundleVerifier {
       VerificationRequest(
         bundleFile: bundleFile,
         expectedSha256Hex: parsed!.bundleSha256Hex,
-        allowedRoot: slot
+        allowedRoot: slot,
+        expectedSizeBytes: parsed!.bundleSizeBytes
       )
     )
     if !bundleResult.isVerified {
@@ -407,7 +457,8 @@ final class BundleVerifier {
         VerificationRequest(
           bundleFile: assetFile,
           expectedSha256Hex: asset.sha256Hex,
-          allowedRoot: slot
+          allowedRoot: slot,
+          expectedSizeBytes: asset.sizeBytes
         )
       )
       if !assetResult.isVerified {
@@ -498,6 +549,15 @@ final class BundleVerifier {
       )
     }
 
+    if sizeBytes != manifest.bundleSizeBytes {
+      return .rejected(
+        reason: .sizeMismatch,
+        expectedSha256Hex: expectedHash,
+        bundleSizeBytes: sizeBytes,
+        message: "Bundle size does not match the signed manifest"
+      )
+    }
+
     if request.trustedPublicKeys.isEmpty {
       return .rejected(
         reason: .signatureMissing,
@@ -569,9 +629,9 @@ final class BundleVerifier {
     return text.isEmpty ? nil : text
   }
 
-  /// Exact comparison (not canonical equivalence), as on Android. A missing value never matches.
-  private func matchesRuntime(_ manifest: String?, _ running: String) -> Bool {
-    manifest?.utf8.elementsEqual(running.utf8) ?? false
+  /// Exact comparison (not canonical equivalence), as on Android.
+  private func matchesRuntime(_ manifest: String, _ running: String) -> Bool {
+    manifest.utf8.elementsEqual(running.utf8)
   }
 
   private func verifySignatureWithAnyKey(

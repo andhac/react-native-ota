@@ -34,7 +34,9 @@ public enum OtaStateCodec {
   }
 
   public static func isValidSlotId(_ slotId: String) -> Bool {
-    slotId.range(of: OtaPaths.slotIdPattern, options: .regularExpression) != nil
+    // The whole string: `$` alone would also match before a trailing newline.
+    slotId.range(of: OtaPaths.slotIdPattern, options: .regularExpression)
+      == slotId.startIndex..<slotId.endIndex
   }
 
   public static func sanitizeSlotId(_ raw: String?) -> String? {

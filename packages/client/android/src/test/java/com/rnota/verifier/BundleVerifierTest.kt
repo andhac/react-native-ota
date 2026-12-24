@@ -258,13 +258,16 @@ class BundleVerifierTest {
     File(slot, "bundle.hbc").writeText(bundleContent)
     val bundleHash = sha256HexOf(bundleContent.toByteArray())
     val compact =
-      """{"schemaVersion":1,"runtimeVersion":"1.0.0","bundle":{"file":"bundle.hbc","sha256":"$bundleHash"},"assets":[]}"""
+      """{"schemaVersion":1,"releaseId":"rel-1","sequence":1,"package":{"size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"runtimeVersion":"1.0.0","bundle":{"file":"bundle.hbc","sha256":"$bundleHash","size":${bundleContent.length}},"assets":[]}"""
     val pretty =
       """
       {
         "schemaVersion": 1,
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
         "runtimeVersion": "1.0.0",
-        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash" },
+        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
@@ -291,7 +294,11 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
-        "bundle": { "file": "other.hbc", "sha256": "$bundleHash" },
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "runtimeVersion": "1.0.0",
+        "bundle": { "file": "other.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
@@ -316,7 +323,11 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
-        "bundle": { "sha256": "$bundleHash" },
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "runtimeVersion": "1.0.0",
+        "bundle": { "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
@@ -341,7 +352,11 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
-        "bundle": { "file": "../bundle.hbc", "sha256": "$bundleHash" },
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "runtimeVersion": "1.0.0",
+        "bundle": { "file": "../bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
@@ -420,8 +435,11 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
         "runtimeVersion": "1.0.0",
-        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash" },
+        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
@@ -474,7 +492,8 @@ class BundleVerifierTest {
   @Test
   fun verifySlot_modifiedBundle_rejects() {
     val slot = setupSignedSlot("modified")
-    File(slot, "bundle.hbc").writeText("tampered-after-sign")
+    // Same length as the signed bundle, so only the hash can tell.
+    File(slot, "bundle.hbc").writeText("PAYLOAD-modified")
 
     val result =
       verifier.verifySlot(
@@ -544,9 +563,12 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
         "runtimeVersion": "1.0.0",
-        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash" },
-        "assets": [ { "path": "assets/icon.png", "sha256": "$wrongAssetHash" } ]
+        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
+        "assets": [ { "path": "assets/icon.png", "sha256": "$wrongAssetHash", "size": ${assetFile.length()} } ]
       }
       """.trimIndent()
     File(slot, "manifest.json").writeText(manifest)
@@ -572,8 +594,12 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
-        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash" },
-        "assets": [ { "path": "../escape.png", "sha256": "${"a".repeat(64)}" } ]
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "runtimeVersion": "1.0.0",
+        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
+        "assets": [ { "path": "../escape.png", "sha256": "${"a".repeat(64)}", "size": 1 } ]
       }
       """.trimIndent()
     File(slot, "manifest.json").writeText(manifest)
@@ -600,8 +626,11 @@ class BundleVerifierTest {
       """
       {
         "schemaVersion": 1,
+        "releaseId": "rel-1",
+        "sequence": 1,
+        "package": { "size": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
         "runtimeVersion": "$runtimeVersion",
-        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash" },
+        "bundle": { "file": "bundle.hbc", "sha256": "$bundleHash", "size": ${File(slot, "bundle.hbc").length()} },
         "assets": []
       }
       """.trimIndent()
