@@ -15,9 +15,10 @@ internal object PathGuard {
     allowedRoot: File,
   ): File? {
     return try {
-      val root = allowedRoot.canonicalFile.toPath().normalize()
-      val resolved = target.canonicalFile
-      if (resolved.toPath().normalize().startsWith(root)) resolved else null
+      val root = SafeFiles.canonicalFile(allowedRoot)
+      val resolved = SafeFiles.canonicalFile(target)
+      // Compares whole path components, so `/a/bc` is not under `/a/b`.
+      if (resolved.startsWith(root)) resolved else null
     } catch (_: Exception) {
       null
     }
