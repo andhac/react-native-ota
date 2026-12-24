@@ -24,12 +24,14 @@ internal class OtaEnvironment(
 )
 
 /**
- * The OTA objects of one process. The host's launch code and, later, the native module share it;
+ * The OTA objects of one process. The host's launch code and the native module share it;
  * a second coordinator over the same directory would not share its lock.
  */
 internal class OtaRuntime private constructor(
   val config: InstallerConfig,
   val coordinator: BootCoordinator,
+  /** As the platform reports it, without the runtime version the store remembers with it. */
+  val binaryVersion: String,
   private val isDebugBuild: Boolean,
   private val log: (String) -> Unit,
 ) {
@@ -76,7 +78,7 @@ internal class OtaRuntime private constructor(
         // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
         guarded(log, "store") { store.initialize() }
         val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
-        OtaRuntime(config, BootCoordinator(store, watchdog), app.isDebugBuild, log)
+        OtaRuntime(config, BootCoordinator(store, watchdog), app.binaryVersion, app.isDebugBuild, log)
       }
 
     /**

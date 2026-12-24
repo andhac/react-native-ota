@@ -9,18 +9,21 @@ struct OtaEnvironment {
   var settings: [String: Any]
 }
 
-/// The OTA objects of one process. The host's launch code and, later, the native module share it;
+/// The OTA objects of one process. The host's launch code and the native module share it;
 /// a second coordinator over the same directory would not share its lock. Mirrors `OtaRuntime.kt`.
 final class OtaRuntime: @unchecked Sendable {
   let config: InstallerConfig
   let coordinator: BootCoordinator
+  /// As the platform reports it, without the runtime version the store remembers with it.
+  let binaryVersion: String
   private let isDebugBuild: Bool
   private let lock = NSLock()
   private var created: OtaInstaller?
 
-  private init(config: InstallerConfig, coordinator: BootCoordinator, isDebugBuild: Bool) {
+  private init(config: InstallerConfig, coordinator: BootCoordinator, binaryVersion: String, isDebugBuild: Bool) {
     self.config = config
     self.coordinator = coordinator
+    self.binaryVersion = binaryVersion
     self.isDebugBuild = isDebugBuild
   }
 
@@ -60,6 +63,7 @@ final class OtaRuntime: @unchecked Sendable {
       return OtaRuntime(
         config: config,
         coordinator: BootCoordinator(store: store, watchdog: watchdog),
+        binaryVersion: app.binaryVersion,
         isDebugBuild: app.isDebugBuild
       )
     } catch {
