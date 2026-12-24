@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-/// Standalone test package for Store + Resolver + Watchdog + Rollback + Verifier.
+/// Standalone test package for Store + Resolver + Watchdog + Rollback + Verifier + Downloader.
 /// Run on macOS: `swift test --package-path packages/client`
 let package = Package(
   name: "RNOtaStore",
@@ -14,7 +14,6 @@ let package = Package(
       name: "RNOtaStore",
       path: "ios/RNOta",
       exclude: [
-        "Downloader",
         "RNOta.swift",
       ]
     ),

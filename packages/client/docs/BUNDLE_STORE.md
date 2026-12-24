@@ -34,6 +34,7 @@ Both platforms expose the **same logical API** and obey [state-json.md](state-js
 <app-data>/ota/
 ├── state.json          ← pointer file (schema v1)
 ├── state.json.tmp      ← write staging only
+├── downloads/          ← owned by M4; unverified packages, never touched by the store
 ├── boot.json           ← created empty (`{}`); owned by M6 later
 └── slots/
     └── <slot-id>/
@@ -88,7 +89,7 @@ Crash injection tests cover: after temp write, after fsync, before rename, after
 
 ARCHITECTURE.md M2: *“Deliberately zero knowledge of network or crypto.”*
 
-- **Downloader (M4)** will write opaque bytes into a slot directory the store created.
+- **Downloader (M4)** writes opaque bytes into `downloads/<id>/`, outside `slots/`, so garbage collection cannot remove a resumable download.
 - **Verifier (M5)** will validate those bytes, then ask the store to set `pendingSlot`.
 - **Resolver (M1)** will only *read* state (and `stat` the active bundle) — it never calls mutating store APIs on the boot path in a way that can fail the process.
 - **Watchdog (M6)** will flip pointers (`previous` ← `active` ← `pending`) using the same primitives.
@@ -100,7 +101,8 @@ Keeping IO policy out of the store means crash recovery stays local and testable
 ## How later modules interact
 
 ```
-M4 Downloader  --writes-->  slots/<id>/{bundle.hbc, assets/...}
+M4 Downloader  --writes-->  downloads/<id>/package.zip
+(extraction)   --writes-->  slots/<id>/{bundle.hbc, assets/...}
 M5 Verifier    --ok------>  BundleStore.setPendingSlot(id)
 M3 Manager     --apply--->  (M6) BundleStore.setPrevious/setActive/clearPending
 M6 Watchdog    --rollback-> BundleStore pointer flips + garbageCollect()
