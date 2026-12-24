@@ -86,6 +86,7 @@ class BootWatchdog(
           lastSuccessfulBoot = previous.bootAttempt,
           status = BootStatus.CONFIRMED,
           consecutiveFailures = 0,
+          rollbackTarget = null,
           lastFailureReason = BootFailureReason.NONE,
         )
       writeStateLocked(next)
@@ -102,6 +103,24 @@ class BootWatchdog(
     lock.withLock {
       readStateLocked().status == BootStatus.ROLLBACK_REQUIRED
     }
+
+  /**
+   * Durably records where a rollback is about to move the pointers ([targetSlotId] null means
+   * embedded). If the process dies or [reset] fails after the pointers moved, the Rollback
+   * Engine uses this to finish the same transition instead of choosing a new target.
+   * Cleared by [reset] and [markBootSuccessful].
+   */
+  fun beginRollback(targetSlotId: String?) {
+    lock.withLock {
+      val next =
+        readStateLocked().copy(
+          schemaVersion = config.supportedSchemaVersion,
+          rollbackTarget = targetSlotId.orEmpty(),
+        )
+      writeStateLocked(next)
+      cached = next
+    }
+  }
 
   /** Clears watchdog state to [BootState.EMPTY]. Does not touch `state.json` or slots. */
   fun reset(): BootResult =

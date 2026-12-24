@@ -14,6 +14,8 @@ internal object BootStateCodec {
         append("\"status\":\"").append(statusToWire(state.status)).append("\",")
         append("\"consecutiveFailures\":").append(state.consecutiveFailures).append(',')
         append("\"lastFailureReason\":\"").append(reasonToWire(state.lastFailureReason)).append('"')
+        // Slot ids are restricted to [A-Za-z0-9._-], so no escaping is needed.
+        state.rollbackTarget?.let { append(",\"rollbackTarget\":\"").append(it).append('"') }
         append("}\n")
       }
     return body.toByteArray(Charsets.UTF_8)
@@ -45,6 +47,7 @@ internal object BootStateCodec {
         status = statusFromWire(root["status"]),
         consecutiveFailures = root["consecutiveFailures"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
         lastFailureReason = reasonFromWire(root["lastFailureReason"]),
+        rollbackTarget = root["rollbackTarget"],
       )
     } catch (_: Exception) {
       null

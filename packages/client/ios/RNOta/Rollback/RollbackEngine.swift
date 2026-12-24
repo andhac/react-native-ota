@@ -15,7 +15,9 @@ public final class RollbackEngine: @unchecked Sendable {
   public func currentRollbackDecision() -> RollbackDecision {
     withLock {
       guard watchdog.requiresRollback() else { return .noAction }
-      return decideTarget(store.peekState()).decision
+      let state = store.peekState()
+      if interruptedTransition(state) != nil { return .noAction }
+      return decideTarget(state).decision
     }
   }
 
@@ -33,14 +35,18 @@ public final class RollbackEngine: @unchecked Sendable {
       guard watchdog.requiresRollback() else {
         return noOp(decision: .noAction, reason: .notRequired, state: state)
       }
-      return try applyDecision(plan: decideTarget(state), trigger: .watchdogRequired)
+      return try applyDecision(
+        plan: interruptedTransition(state) ?? decideTarget(state),
+        trigger: .watchdogRequired
+      )
     }
   }
 
   @discardableResult
   public func rollbackToPrevious() throws -> RollbackResult {
     try withLock {
-      let plan = decideTarget(store.peekState())
+      let state = store.peekState()
+      let plan = interruptedTransition(state) ?? decideTarget(state)
       let reason: RollbackReason
       if plan.previousMissing {
         reason = .previousMissing
@@ -73,6 +79,23 @@ public final class RollbackEngine: @unchecked Sendable {
     var toSlotId: String?
     var previousMissing: Bool
     var previousBundleMissing: Bool
+  }
+
+  /// A previous call may have moved the pointers and then failed to reset the watchdog. The
+  /// recorded target then matches `state` exactly, and choosing again would demote the restored
+  /// slot (its `previousSlot` is already cleared).
+  private func interruptedTransition(_ state: BundleState) -> TargetPlan? {
+    guard let recorded = watchdog.currentState().rollbackTarget else { return nil }
+    let target: String? = recorded.isEmpty ? nil : recorded
+    guard state.activeSlot == target, state.pendingSlot == nil, state.previousSlot == nil else {
+      return nil
+    }
+    return TargetPlan(
+      decision: target == nil ? .rollbackToEmbedded : .rollbackToPrevious,
+      toSlotId: target,
+      previousMissing: false,
+      previousBundleMissing: false
+    )
   }
 
   private func decideTarget(_ state: BundleState) -> TargetPlan {
@@ -114,7 +137,8 @@ public final class RollbackEngine: @unchecked Sendable {
       before.previousSlot == nil
 
     if already {
-      if watchdog.requiresRollback() {
+      // Still clear watchdog if it was asking for rollback or a transition is unacknowledged.
+      if watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != nil {
         _ = try watchdog.reset()
       }
       return RollbackResult(
@@ -127,6 +151,10 @@ public final class RollbackEngine: @unchecked Sendable {
         pendingCleared: true
       )
     }
+
+    // Two durable writes: record the target first, so that a retry after a partial failure
+    // does not decide again.
+    try watchdog.beginRollback(targetSlotId: plan.toSlotId)
 
     try store.saveState(
       BundleState(

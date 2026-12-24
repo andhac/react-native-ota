@@ -33,7 +33,8 @@ public final class BootWatchdog: @unchecked Sendable {
           lastSuccessfulBoot: previous.lastSuccessfulBoot,
           status: rollback ? .rollbackRequired : .pending,
           consecutiveFailures: failures,
-          lastFailureReason: rollback ? .repeatedFailures : .incompleteBoot
+          lastFailureReason: rollback ? .repeatedFailures : .incompleteBoot,
+          rollbackTarget: previous.rollbackTarget
         )
       case .rollbackRequired:
         next = BootState(
@@ -42,7 +43,8 @@ public final class BootWatchdog: @unchecked Sendable {
           lastSuccessfulBoot: previous.lastSuccessfulBoot,
           status: .rollbackRequired,
           consecutiveFailures: previous.consecutiveFailures,
-          lastFailureReason: .repeatedFailures
+          lastFailureReason: .repeatedFailures,
+          rollbackTarget: previous.rollbackTarget
         )
       case .idle, .confirmed:
         next = BootState(
@@ -51,7 +53,8 @@ public final class BootWatchdog: @unchecked Sendable {
           lastSuccessfulBoot: previous.lastSuccessfulBoot,
           status: .pending,
           consecutiveFailures: previous.consecutiveFailures,
-          lastFailureReason: .none
+          lastFailureReason: .none,
+          rollbackTarget: previous.rollbackTarget
         )
       }
       try writeStateLocked(next)
@@ -84,6 +87,20 @@ public final class BootWatchdog: @unchecked Sendable {
 
   public func requiresRollback() -> Bool {
     withLock { readStateLocked().status == .rollbackRequired }
+  }
+
+  /// Durably records where a rollback is about to move the pointers (`targetSlotId` nil means
+  /// embedded). If the process dies or `reset` fails after the pointers moved, the Rollback
+  /// Engine uses this to finish the same transition instead of choosing a new target.
+  /// Cleared by `reset` and `markBootSuccessful`.
+  public func beginRollback(targetSlotId: String?) throws {
+    try withLock {
+      var next = readStateLocked()
+      next.schemaVersion = config.supportedSchemaVersion
+      next.rollbackTarget = targetSlotId ?? ""
+      try writeStateLocked(next)
+      cached = next
+    }
   }
 
   @discardableResult

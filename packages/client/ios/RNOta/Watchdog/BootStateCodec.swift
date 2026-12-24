@@ -2,6 +2,8 @@ import Foundation
 
 enum BootStateCodec {
   static func encode(_ state: BootState) -> Data {
+    // Slot ids are restricted to [A-Za-z0-9._-], so no escaping is needed.
+    let rollback = state.rollbackTarget.map { ",\"rollbackTarget\":\"\($0)\"" } ?? ""
     let body =
       "{"
       + "\"schemaVersion\":\(state.schemaVersion),"
@@ -10,6 +12,7 @@ enum BootStateCodec {
       + "\"status\":\"\(state.status.rawValue)\","
       + "\"consecutiveFailures\":\(state.consecutiveFailures),"
       + "\"lastFailureReason\":\"\(state.lastFailureReason.rawValue)\""
+      + rollback
       + "}\n"
     return Data(body.utf8)
   }
@@ -29,7 +32,8 @@ enum BootStateCodec {
       consecutiveFailures: max(Int(stringValue(root, "consecutiveFailures", default: "0")) ?? 0, 0),
       lastFailureReason: BootFailureReason(
         rawValue: stringValue(root, "lastFailureReason", default: "none")
-      ) ?? .none
+      ) ?? .none,
+      rollbackTarget: root["rollbackTarget"] ?? nil
     )
   }
 
