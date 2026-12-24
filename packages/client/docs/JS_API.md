@@ -21,8 +21,14 @@ OtaClient.configure({ serverUrl: 'https://ota.example.com', appId: 'my-app', cha
 
 // In the root component: runs after the first screen has rendered.
 useEffect(() => {
-  void OtaClient.notifyAppReady();
+  void OtaClient.sync(); // confirms this release, then fetches the next one
 }, []);
+```
+
+Or step by step:
+
+```ts
+await OtaClient.notifyAppReady();
 
 const found = await OtaClient.checkForUpdate();
 if (found.action === 'update') {
@@ -35,17 +41,39 @@ if (found.action === 'update') {
 }
 ```
 
-**Call `notifyAppReady` after the first screen has rendered**, on every launch. A downloaded release
+**Call `notifyAppReady`, or `sync`, after the first screen has rendered**, on every launch. A downloaded release
 that never confirms is rolled back; one confirmed before it renders is kept although it may crash.
 
 | Method | Answer |
 |---|---|
-| `configure` | the server, app and channel; needed before `checkForUpdate` |
+| `configure` | the server, app and channel; needed before `checkForUpdate` and `sync` |
 | `checkForUpdate` | `none`, `update` or `rollback` |
+| `sync` | what it did, see below |
 | `install` | a code; rejects only if the bridge itself fails |
 | `notifyAppReady` | false when there is nothing to confirm, as for the app's own bundle |
 | `rollbackToEmbedded`, `rollbackToPrevious` | whether anything changed; also cancels a running install |
 | `getCurrentRelease` | what runs, what waits, runtime and binary version; null when OTA is off |
+
+## sync
+
+`sync` is `notifyAppReady`, `checkForUpdate` and `install` in one call. It takes the `onProgress` and
+`signal` of `install`, and `notifyAppReady: false` to leave the running release unconfirmed.
+
+| `status` | Meaning |
+|---|---|
+| `upToDate` | nothing newer to run |
+| `staged` | `releaseId` is verified and waiting for the next launch |
+| `rollbackRequested` | the server asks to retreat to `toRelease`; nothing is applied |
+| `checkFailed` | `failure` as for `checkForUpdate`; offline is `NETWORK` |
+| `installFailed` | `result` is the install result that says why |
+| `failed` | the native module itself failed; `detail` is for logs |
+
+It never rejects once `configure` has been called. If confirming fails, the run goes on and the
+result has `confirmError`.
+
+Calls made while one is running share it: one request and one install, with the options of the call
+that started it. Each call that did not pass `notifyAppReady: false` still confirms for itself, so a
+caller that opted out cannot keep another's release unconfirmed.
 
 ## When a change takes effect
 
@@ -108,5 +136,5 @@ crashes: installs answer `NOT_CONFIGURED` and the other calls answer false or nu
 
 ## Not in this version
 
-`sync()`, a React hook, restarting the app, critical sections, install modes, staged rollout,
+A React hook, restarting the app, critical sections, install modes, staged rollout,
 telemetry, background downloads, the old architecture and Expo.

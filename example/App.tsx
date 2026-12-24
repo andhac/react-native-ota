@@ -90,6 +90,13 @@ export default function App() {
     }
   };
 
+  // With more than one call, to show that they share one run.
+  const sync = async (calls: number) => {
+    const results = await Promise.all(Array.from({ length: calls }, () => OtaClient.sync()));
+    results.forEach((result, index) => say(`sync ${index + 1}: ${JSON.stringify(result)}`));
+    await refresh();
+  };
+
   const rollBack = async (name: string, action: () => Promise<boolean>) => {
     say(`${name}: ${(await action()) ? 'done, restart the app' : 'nothing to change'}`);
     await refresh();
@@ -113,31 +120,36 @@ export default function App() {
                 `binary: ${current.binaryVersion}`}
           </Text>
 
-          <Button title="Check" onPress={() => run('check', check)} />
-          <Button
-            title={offer === null ? 'Install' : `Install ${offer.id}`}
-            disabled={offer === null || installing}
-            onPress={() => run('install', install)}
-          />
-          <Button title="Cancel" disabled={!installing} onPress={() => abort.current?.abort()} />
-          <Button title="Ready" onPress={() => run('notifyAppReady', ready)} />
-          <Button
-            title="Roll back to previous"
-            onPress={() =>
-              run('rollbackToPrevious', () =>
-                rollBack('rollbackToPrevious', () => OtaClient.rollbackToPrevious()),
-              )
-            }
-          />
-          <Button
-            title="Roll back to embedded"
-            onPress={() =>
-              run('rollbackToEmbedded', () =>
-                rollBack('rollbackToEmbedded', () => OtaClient.rollbackToEmbedded()),
-              )
-            }
-          />
-          <Button title="Show current release" onPress={() => run('current release', refresh)} />
+          <View style={styles.buttons}>
+            <Button title="Check" onPress={() => run('check', check)} />
+            <Button title="Sync" onPress={() => run('sync', () => sync(1))} />
+            <Button title="Sync twice" onPress={() => run('sync', () => sync(2))} />
+            <Button
+              title={offer === null ? 'Install' : `Install ${offer.id}`}
+              disabled={offer === null || installing}
+              wide
+              onPress={() => run('install', install)}
+            />
+            <Button title="Cancel" disabled={!installing} onPress={() => abort.current?.abort()} />
+            <Button title="Ready" onPress={() => run('notifyAppReady', ready)} />
+            <Button
+              title="Roll back to previous"
+              onPress={() =>
+                run('rollbackToPrevious', () =>
+                  rollBack('rollbackToPrevious', () => OtaClient.rollbackToPrevious()),
+                )
+              }
+            />
+            <Button
+              title="Roll back to embedded"
+              onPress={() =>
+                run('rollbackToEmbedded', () =>
+                  rollBack('rollbackToEmbedded', () => OtaClient.rollbackToEmbedded()),
+                )
+              }
+            />
+            <Button title="Show current release" onPress={() => run('current release', refresh)} />
+          </View>
 
           {progress !== null && (
             <Text style={styles.text}>
@@ -163,10 +175,12 @@ function Button({
   title,
   onPress,
   disabled = false,
+  wide = false,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  wide?: boolean;
 }) {
   return (
     <Pressable
@@ -174,7 +188,7 @@ function Button({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.button, disabled && styles.disabled]}
+      style={[styles.button, wide && styles.wide, disabled && styles.disabled]}
     >
       <Text style={styles.buttonText}>{title}</Text>
     </Pressable>
@@ -188,7 +202,17 @@ const styles = StyleSheet.create({
   image: { width: 96, height: 96 },
   label: { fontSize: 32, fontWeight: '700', color: '#111111' },
   text: { color: '#111111' },
-  button: { backgroundColor: '#1d4ed8', borderRadius: 6, padding: 12, alignItems: 'center' },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  button: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    backgroundColor: '#1d4ed8',
+    borderRadius: 6,
+    padding: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wide: { flexBasis: '100%' },
   disabled: { backgroundColor: '#9ca3af' },
   buttonText: { color: '#ffffff', fontWeight: '600' },
   log: { color: '#374151', fontSize: 12 },

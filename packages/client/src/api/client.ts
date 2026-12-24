@@ -11,6 +11,8 @@ import {
   type InstallProgress,
   type InstallResult,
   type OtaConfig,
+  type SyncOptions,
+  type SyncResult,
 } from './types.ts';
 
 const CHECK_TIMEOUT_MILLIS = 30_000;
@@ -33,6 +35,13 @@ export interface OtaClient {
   checkForUpdate(): Promise<CheckResult>;
   /** Stages the release for the next launch. Resolves with a code whatever happens natively. */
   install(release: ReleaseOffer, options?: InstallOptions): Promise<InstallResult>;
+  /**
+   * Checks, downloads, verifies and stages in one call. Never rejects for the server, the network
+   * or the release. It confirms the running release first, so call it after the first screen has
+   * rendered, or pass `notifyAppReady: false`. Calls made meanwhile share one run, with the
+   * `onProgress` and `signal` of the call that started it.
+   */
+  sync(options?: SyncOptions): Promise<SyncResult>;
   /**
    * Confirms that the running release works. Call it after the first screen has rendered: a
    * release that never confirms is rolled back. False when there is nothing to confirm.
@@ -71,6 +80,7 @@ function toProgress(native: NativeInstallProgress): InstallProgress | null {
 export function createOtaClient({ native, platform, fetch }: ClientDependencies): OtaClient {
   let config: OtaConfig | null = null;
   let checking: Promise<CheckResult> | null = null;
+  let syncing: Promise<SyncResult> | null = null;
   let installs = 0;
 
   async function check(server: OtaConfig): Promise<CheckResult> {
@@ -105,10 +115,56 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
     }
   }
 
-  return {
+  async function checkAndStage(options: InstallOptions): Promise<SyncResult> {
+    const found = await ota.checkForUpdate();
+    if (found.action === 'rollback') {
+      return { status: 'rollbackRequested', toRelease: found.toRelease };
+    }
+    if (found.action === 'none') {
+      return found.failure === undefined
+        ? { status: 'upToDate' }
+        : { status: 'checkFailed', failure: found.failure };
+    }
+    const releaseId = found.release.id;
+    const result = await ota.install(found.release, options);
+    if (result.code === 'ALREADY_ACTIVE') return { status: 'upToDate' };
+    return result.ok
+      ? { status: 'staged', releaseId }
+      : { status: 'installFailed', releaseId, result };
+  }
+
+  const ota: OtaClient = {
     configure(next) {
       config = next;
       checking = null;
+      syncing = null;
+    },
+
+    sync({ notifyAppReady = true, ...options } = {}) {
+      if (config === null) {
+        return Promise.reject(new Error('Call OtaClient.configure() before sync()'));
+      }
+      // Each call confirms for itself: the one that started the run may have declined to.
+      const confirming = notifyAppReady
+        ? ota.notifyAppReady().then(
+            () => undefined,
+            (error: unknown) => String(error),
+          )
+        : Promise.resolve(undefined);
+      if (syncing === null) {
+        const run: Promise<SyncResult> = confirming
+          .then(() => checkAndStage(options))
+          .catch((error: unknown): SyncResult => ({ status: 'failed', detail: String(error) }))
+          .finally(() => {
+            if (syncing === run) syncing = null;
+          });
+        syncing = run;
+      }
+      const shared = syncing;
+      return confirming.then(async (confirmError) => ({
+        ...(await shared),
+        ...(confirmError === undefined ? {} : { confirmError }),
+      }));
     },
 
     checkForUpdate() {
@@ -173,4 +229,5 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
       return (await native?.getCurrentRelease()) ?? null;
     },
   };
+  return ota;
 }

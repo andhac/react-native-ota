@@ -131,10 +131,7 @@ describe('install results', () => {
     const names = (text: string, pattern: RegExp) =>
       [...text.matchAll(pattern)].map((match) => match[1]);
     const kotlinEnum = (name: string) =>
-      names(
-        kotlin.split(`enum class ${name} {`)[1]!.split('\n}')[0]!,
-        /^\s*([A-Z][A-Z_]+),/gm,
-      );
+      names(kotlin.split(`enum class ${name} {`)[1]!.split('\n}')[0]!, /^\s*([A-Z][A-Z_]+),/gm);
     const swiftEnum = (name: string) =>
       names(swift.split(`enum ${name}: String`)[1]!.split('\n}')[0]!, /= "([A-Z_]+)"/g);
 
@@ -200,9 +197,7 @@ describe('cancelling an install', () => {
     controller.abort();
 
     expect(await installing).toEqual({ code: 'CANCELLED', ok: false });
-    expect(mocks.cancelInstall).toHaveBeenCalledExactlyOnceWith(
-      mocks.install.mock.calls[0]![1],
-    );
+    expect(mocks.cancelInstall).toHaveBeenCalledExactlyOnceWith(mocks.install.mock.calls[0]![1]);
   });
 
   it('ignores an abort after the install has finished', async () => {
@@ -400,5 +395,148 @@ describe('an app without the native module', () => {
     expect(await ota.rollbackToPrevious()).toBe(false);
     expect(await ota.getCurrentRelease()).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('sync', () => {
+  const offered = () => respond(updateBody());
+
+  it('confirms the running release, then checks and stages', async () => {
+    const { native, mocks } = fakeNative();
+    const fetch = offered();
+
+    await expect(client(native, fetch).sync()).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+    });
+    expect(mocks.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
+      fetch.mock.invocationCallOrder[0]!,
+    );
+    expect(mocks.install).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the running release unconfirmed when asked to', async () => {
+    const { native, mocks } = fakeNative();
+
+    await client(native, offered()).sync({ notifyAppReady: false });
+
+    expect(mocks.notifyAppReady).not.toHaveBeenCalled();
+  });
+
+  it('resolves when offline, and still confirms', async () => {
+    const { native, mocks } = fakeNative();
+    const offline = vi.fn<FetchLike>(async () => {
+      throw new TypeError('offline');
+    });
+
+    await expect(client(native, offline).sync()).resolves.toEqual({
+      status: 'checkFailed',
+      failure: 'NETWORK',
+    });
+    expect(mocks.notifyAppReady).toHaveBeenCalledOnce();
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('says up to date when there is nothing newer', async () => {
+    const { native } = fakeNative();
+    await expect(client(native).sync()).resolves.toEqual({ status: 'upToDate' });
+
+    const active = fakeNative({ install: vi.fn(async () => result('ALREADY_ACTIVE')) });
+    await expect(client(active.native, offered()).sync()).resolves.toEqual({ status: 'upToDate' });
+  });
+
+  it('reports a release that was already waiting as staged', async () => {
+    const { native } = fakeNative({ install: vi.fn(async () => result('ALREADY_PENDING')) });
+
+    await expect(client(native, offered()).sync()).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+    });
+  });
+
+  it('reports why a release was not installed', async () => {
+    const { native } = fakeNative({
+      install: vi.fn(async () => result('ROLLED_BACK_RELEASE')),
+    });
+
+    await expect(client(native, offered()).sync()).resolves.toEqual({
+      status: 'installFailed',
+      releaseId: 'rel_1',
+      result: { code: 'ROLLED_BACK_RELEASE', ok: false },
+    });
+  });
+
+  it('passes on a retreat without applying it', async () => {
+    const { native, mocks } = fakeNative();
+    const retreat = respond('{"action":"rollback","to_release":"rel_0"}');
+
+    await expect(client(native, retreat).sync()).resolves.toEqual({
+      status: 'rollbackRequested',
+      toRelease: 'rel_0',
+    });
+    expect(mocks.rollbackToPrevious).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('shares one run between calls made while it is running', async () => {
+    const installing = deferred<NativeInstallResult>();
+    const { native, mocks } = fakeNative({ install: vi.fn(() => installing.promise) });
+    const fetch = offered();
+    const ota = client(native, fetch);
+    const progress = vi.fn();
+
+    const first = ota.sync({ notifyAppReady: false, onProgress: progress });
+    const second = ota.sync();
+    installing.resolve(result('STAGED'));
+
+    await expect(first).resolves.toEqual({ status: 'staged', releaseId: 'rel_1' });
+    await expect(second).resolves.toEqual({ status: 'staged', releaseId: 'rel_1' });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(native.install).toHaveBeenCalledOnce();
+    // The second call confirms although the first did not ask to.
+    expect(mocks.notifyAppReady).toHaveBeenCalledOnce();
+
+    await ota.sync();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes on when confirming fails, and says so', async () => {
+    const { native } = fakeNative({
+      notifyAppReady: vi.fn(async () => {
+        throw new Error('disk full');
+      }),
+    });
+
+    await expect(client(native, offered()).sync()).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      confirmError: 'Error: disk full',
+    });
+  });
+
+  it('resolves when the native module fails', async () => {
+    const { native } = fakeNative({
+      install: vi.fn(async () => {
+        throw new Error('bridge gone');
+      }),
+    });
+
+    await expect(client(native, offered()).sync()).resolves.toEqual({
+      status: 'failed',
+      detail: 'Error: bridge gone',
+    });
+  });
+
+  it('answers in an app without the native module', async () => {
+    await expect(client(null).sync()).resolves.toEqual({
+      status: 'checkFailed',
+      failure: 'NOT_CONFIGURED',
+    });
+  });
+
+  it('needs configure() first', async () => {
+    const ota = createOtaClient({ native: null, platform: 'android', fetch: respond('{}') });
+
+    await expect(ota.sync()).rejects.toThrow('configure');
   });
 });
