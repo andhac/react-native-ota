@@ -29,6 +29,15 @@ android {
   }
 }
 
+// The unit tests are part of this repository, not of the npm package. Here an app-wide `test` runs
+// them, so give them what ../store-jvm does. The canonical path: an app links the package in.
+def fixtures = new File(projectDir.canonicalFile, "../../protocol/fixtures")
+android.testOptions.unitTests.all {
+  inputs.files(fileTree(fixtures))
+  systemProperty("rnota.fixtures", fixtures.path)
+  systemProperty("sun.io.useCanonCaches", "true")
+}
+
 repositories {
   google()
   mavenCentral()
