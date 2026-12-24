@@ -2,25 +2,29 @@
 
 > The host app's way in: reads the native configuration, owns the one Bundle Store, Watchdog, Boot
 > Coordinator and Installer of the process, and answers which bundle to load.\
-> There is no TurboModule yet, so **do not wire this into an app you ship**: nothing can call
-> `notifyAppReady`, and every downloaded release would be rolled back.
+> JavaScript reaches it through the `RNOta` TurboModule (see [JS_API.md](JS_API.md)).
+> **No app has been built with the library yet**, so do not ship it before the device checks.
 
 Sources:
 
-- Android: `android/src/main/java/com/rnota/runtime/`, glue in `com/rnota/RNOta.kt`
-- iOS: `ios/RNOta/Runtime/`, glue in `ios/RNOta/RNOta.swift`
+- Android: `android/src/main/java/com/rnota/runtime/`, glue in `com/rnota/RNOta.kt`,
+  `RNOtaModule.kt` and `OtaPackage.kt`
+- iOS: `ios/RNOta/Runtime/`, glue in `ios/RNOta/RNOta.swift`, `ios/RNOta/RNOtaBridgeFacade.swift`
+  and `ios/Module/RNOtaModule.mm`
 
 `RNOta` is the only public native entry point; the store, watchdog, coordinator and installer are
 internal, so an app cannot make a second set that would not share their locks.
 
-The glue only gathers what the platform knows: directory, version, build type and settings. The
-decisions are in `OtaRuntime` and `OtaSettings`, which the JVM and Swift tests cover.
+The glue only gathers what the platform knows and converts values. The decisions are in
+`OtaRuntime`, `OtaSettings` and `OtaBridge`, which the JVM and Swift tests cover. The host's launch
+code and the module share one runtime.
 
 ---
 
 ## Host wiring
 
-Not built against React Native yet. The hooks are those of react-native 0.89.1.
+Autolinking adds the module; the app wires the bundle itself. The hooks are those of react-native
+0.89.1.
 
 Android, `MainApplication`:
 
@@ -104,7 +108,8 @@ the whole configuration.
 
 - **To settle before production:** a background start that creates the React host but never calls
   `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
-- The library cannot be linked into an app until the native module exists: `OtaPackage` is still a
-  placeholder that is not a `ReactPackage`.
-- The Android glue has only been type-checked against `android.jar`; nothing has run on a device or
-  emulator. The iOS glue has been compiled for macOS only.
+- Nothing has run in an app, on a device or on an emulator.
+  - Android: the glue is type-checked against `android.jar`, react-android 0.89.1 and the generated
+    spec. `android/build.gradle` has never been run.
+  - iOS: the Swift is compiled for macOS only. `RNOtaModule.mm` is syntax-checked against the
+    generated spec with stand-in React headers. The podspec has not been through `pod install`.

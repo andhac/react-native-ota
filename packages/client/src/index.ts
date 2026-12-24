@@ -1,15 +1,17 @@
-/**
- * Public JS entry for `react-native-ota`.
- *
- * MS0: placeholder only — no OTA behavior.
- * Future: M9 Public API facade over M3 (see docs/ARCHITECTURE.md).
- */
+/** Public JavaScript entry for `react-native-ota` (M9). See docs/JS_API.md. */
+import { Platform } from 'react-native';
+
+import { createOtaClient } from './api/client.ts';
+import NativeRNOta from './native/NativeRNOta.ts';
+
+export type { DeviceUpdateResponse, ReleaseOffer } from '@rnota/protocol';
+export type { OtaClient as OtaClientApi } from './api/client.ts';
+export * from './api/types.ts';
 
 export const VERSION = '0.0.0' as const;
 
-/**
- * Library is not configured yet. Real configure/sync APIs arrive in MS5.
- */
-export function isOtaReady(): boolean {
-  return false;
-}
+export const OtaClient = createOtaClient({
+  native: NativeRNOta ?? null,
+  platform: Platform.OS,
+  fetch: (url, init) => fetch(url, init),
+});

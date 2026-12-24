@@ -19,10 +19,6 @@ public final class RNOta: NSObject {
     NSLog("RNOta: %@", message)
   }
 
-  @objc public static func moduleName() -> String {
-    "RNOta"
-  }
-
   /// The downloaded bundle to load, or nil for the one in the app. React Native asks once when it
   /// starts and once for each reload, and each call records a boot attempt.
   @objc public static func bundleURL() -> URL? {

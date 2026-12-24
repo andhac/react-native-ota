@@ -1,4 +1,5 @@
-export default {
+// CommonJS: the React Native CLI loads this synchronously, and the package is otherwise ESM.
+module.exports = {
   dependency: {
     platforms: {
       android: {

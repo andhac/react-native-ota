@@ -1,0 +1,65 @@
+import Foundation
+
+/// `OtaBridge` for the Objective-C++ module, which cannot see Swift's internal types. Public only
+/// for that: apps have no use for it.
+@objc(RNOtaBridgeFacade)
+public final class RNOtaBridgeFacade: NSObject {
+  private let bridge: OtaBridge
+
+  @objc(initWithProgress:)
+  public init(progress: @escaping (NSDictionary) -> Void) {
+    // The runtime the host's bundleURL() uses: there is one per process.
+    bridge = OtaBridge(runtime: { RNOta.runtime }, emit: { progress($0 as NSDictionary) })
+    super.init()
+  }
+
+  @objc(installReleaseId:manifest:signature:packageUrl:requestId:completion:)
+  public func install(
+    releaseId: String,
+    manifest: String,
+    signature: String,
+    packageUrl: String,
+    requestId: String,
+    completion: @escaping (NSDictionary) -> Void
+  ) {
+    let offer = ReleaseOffer(id: releaseId, manifest: manifest, signature: signature, packageUrl: packageUrl)
+    bridge.install(offer, requestId: requestId) { completion($0 as NSDictionary) }
+  }
+
+  @objc(cancelInstall:)
+  public func cancelInstall(_ requestId: String) {
+    bridge.cancelInstall(requestId)
+  }
+
+  @objc(notifyAppReady:)
+  public func notifyAppReady(_ completion: @escaping (Bool, NSError?) -> Void) {
+    bridge.notifyAppReady { Self.answer($0, completion) }
+  }
+
+  @objc(rollbackToEmbedded:)
+  public func rollbackToEmbedded(_ completion: @escaping (Bool, NSError?) -> Void) {
+    bridge.rollbackToEmbedded { Self.answer($0, completion) }
+  }
+
+  @objc(rollbackToPrevious:)
+  public func rollbackToPrevious(_ completion: @escaping (Bool, NSError?) -> Void) {
+    bridge.rollbackToPrevious { Self.answer($0, completion) }
+  }
+
+  @objc(currentRelease:)
+  public func currentRelease(_ completion: @escaping (NSDictionary?) -> Void) {
+    bridge.currentRelease { completion($0.map { $0 as NSDictionary }) }
+  }
+
+  @objc(invalidate)
+  public func invalidate() {
+    bridge.invalidate()
+  }
+
+  private static func answer(_ result: Result<Bool, Error>, _ completion: (Bool, NSError?) -> Void) {
+    switch result {
+    case .success(let value): completion(value, nil)
+    case .failure(let error): completion(false, error as NSError)
+    }
+  }
+}

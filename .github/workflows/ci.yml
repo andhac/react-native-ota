@@ -35,6 +35,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: JavaScript Tests
+        run: npm test
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:

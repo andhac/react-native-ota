@@ -4,9 +4,9 @@ The device-plane npm library: TypeScript SDK + Android (Kotlin) + iOS (Swift) na
 
 ## Status
 
-Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier, Archive Extractor, Boot Coordinator, Downloader core, Installer and Runtime (configuration and launch helpers).
+Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier, Archive Extractor, Boot Coordinator, Downloader core, Installer, Runtime (configuration and launch helpers), and the TurboModule with its JavaScript API. No app has been built with them yet.
 
-Not yet: TurboModule, signing tooling and key embedding, background downloading, the JavaScript update manager, JS API.
+Not yet: an example app, signing tooling and key embedding, background downloading, `sync()` and the React hook.
 
 ## Docs
 
@@ -20,6 +20,7 @@ Not yet: TurboModule, signing tooling and key embedding, background downloading,
 - [docs/ARCHIVE_EXTRACTOR.md](docs/ARCHIVE_EXTRACTOR.md)
 - [docs/INSTALLER.md](docs/INSTALLER.md)
 - [docs/RUNTIME.md](docs/RUNTIME.md)
+- [docs/JS_API.md](docs/JS_API.md)
 
 | Platform | Path |
 |---|---|
@@ -27,6 +28,7 @@ Not yet: TurboModule, signing tooling and key embedding, background downloading,
 | iOS | `ios/RNOta/` (`Store/`, `Resolver/`, `Watchdog/`, `Rollback/`, `Verifier/`, `Boot/`, `Downloader/`, `Extractor/`, `Installer/`, `Runtime/`) |
 | JVM tests | `store-jvm/` (`gradle test`) |
 | Swift tests | `swift test` from this package |
+| JavaScript | `src/` (tests in `tests/`, run `npm test` at the repository root) |
 
 ## Why this package exists
 
