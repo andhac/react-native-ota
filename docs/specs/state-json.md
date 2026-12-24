@@ -16,7 +16,7 @@ Application Support with the OTA directory marked as excluded.
 ```json
 {
   "schemaVersion": 2,
-  "installedBinaryVersion": "2.4.0+57",
+  "installedBinaryVersion": "8:2.4.0+57/1.0.0",
   "activeSlot": "rel-a1b2c3",
   "pendingSlot": null,
   "previousSlot": null,
@@ -29,7 +29,7 @@ Application Support with the OTA directory marked as excluded.
 | Field | Type | Meaning |
 |---|---|---|
 | `schemaVersion` | int, required | Version of this schema. A reader encountering a **greater** value must treat the file as unusable (app-downgrade case). |
-| `installedBinaryVersion` | string \| null | Version name and build number of the binary that wrote the state. When it differs from the running binary, the boot coordinator (M6) clears all three slot references before resolving. |
+| `installedBinaryVersion` | string \| null | Version name, build number and runtime version of the binary that wrote the state, as `<bytes of binary version>:<binary version>/<runtimeVersion>`. When it differs from the running binary, the boot coordinator (M6) clears all three slot references before resolving. |
 | `activeSlot` | slot-id \| null | Slot the resolver boots. `null` → embedded bundle. |
 | `pendingSlot` | slot-id \| null | Slot staged by M3; M6 moves it to `activeSlot` at the start of the next launch. **Never booted directly.** |
 | `previousSlot` | slot-id \| null | Rollback target for M6: the last slot that confirmed a boot, or `null`. |

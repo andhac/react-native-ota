@@ -4,7 +4,7 @@ package com.rnota.store
  * In-memory representation of `state.json` (schema v2).
  * The store owns all mutations; other modules only receive snapshots.
  */
-data class BundleState(
+internal data class BundleState(
   val schemaVersion: Int = OtaPaths.SUPPORTED_SCHEMA_VERSION,
   val installedBinaryVersion: String? = null,
   val activeSlot: String? = null,

@@ -1,12 +1,30 @@
 package com.rnota
 
-/**
- * ReactPackage placeholder for MS0.
- * Real TurboModule registration lands in later milestones (M9 bridge).
- *
- * NOTE: This class does not implement ReactPackage yet so the Android
- * library compiles without a hard dependency on a specific RN version
- * during the scaffold phase. Wire ReactPackage in MS1+/MS5 when linking
- * against a concrete RN binary in the example app.
- */
-class OtaPackage
+import com.facebook.react.BaseReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.module.model.ReactModuleInfo
+import com.facebook.react.module.model.ReactModuleInfoProvider
+
+/** Registers the native module; React Native's autolinking adds it to the app. */
+class OtaPackage : BaseReactPackage() {
+  override fun getModule(
+    name: String,
+    reactContext: ReactApplicationContext,
+  ): NativeModule? = if (name == NativeRNOtaSpec.NAME) RNOtaModule(reactContext) else null
+
+  override fun getReactModuleInfoProvider(): ReactModuleInfoProvider =
+    ReactModuleInfoProvider {
+      mapOf(
+        NativeRNOtaSpec.NAME to
+          ReactModuleInfo(
+            name = NativeRNOtaSpec.NAME,
+            className = RNOtaModule::class.java.name,
+            canOverrideExistingModule = false,
+            needsEagerInit = false,
+            isCxxModule = false,
+            isTurboModule = true,
+          ),
+      )
+    }
+}

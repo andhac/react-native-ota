@@ -10,7 +10,7 @@ import java.io.File
  * @property maxFailedAttempts Incomplete boots allowed before [BootStatus.ROLLBACK_REQUIRED]
  *   (ARCHITECTURE.md M6 default: 2).
  */
-data class BootWatchdogConfig(
+internal data class BootWatchdogConfig(
   val otaDirectory: File,
   val maxFailedAttempts: Int = 2,
   val supportedSchemaVersion: Int = BootPaths.SUPPORTED_SCHEMA_VERSION,

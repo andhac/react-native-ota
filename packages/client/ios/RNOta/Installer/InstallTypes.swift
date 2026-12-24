@@ -1,15 +1,15 @@
 import Foundation
 
 /// The release to install, as the server offered it. Nothing here is trusted until verified.
-public struct ReleaseOffer: Equatable, Sendable {
-  public var id: String
+struct ReleaseOffer: Equatable, Sendable {
+  var id: String
   /// The exact text of manifest.json.
-  public var manifest: String
+  var manifest: String
   /// Base64 Ed25519 signature.
-  public var signature: String
-  public var packageUrl: String
+  var signature: String
+  var packageUrl: String
 
-  public init(id: String, manifest: String, signature: String, packageUrl: String) {
+  init(id: String, manifest: String, signature: String, packageUrl: String) {
     self.id = id
     self.manifest = manifest
     self.signature = signature
@@ -18,21 +18,21 @@ public struct ReleaseOffer: Equatable, Sendable {
 }
 
 /// Comes from the app's native build configuration, never from JavaScript.
-public struct InstallerConfig: Sendable {
+struct InstallerConfig: Sendable {
   /// Raw 32-byte Ed25519 public keys.
-  public var trustedPublicKeys: [Data]
-  public var runtimeVersion: String
-  public var maxPackageSize: Int64
-  public var maxExtractedSize: Int64
+  var trustedPublicKeys: [Data]
+  var runtimeVersion: String
+  var maxPackageSize: Int64
+  var maxExtractedSize: Int64
   /// Bytes that must stay free beyond what an install writes.
-  public var freeSpaceReserve: Int64
-  public var allowInsecureHttp: Bool
+  var freeSpaceReserve: Int64
+  var allowInsecureHttp: Bool
   /// Lowest release sequence this binary accepts; nil for any.
-  public var minimumSequence: Int64?
+  var minimumSequence: Int64?
   /// With ``allowInsecureHttp``, still refuse plain HTTP to anything but the device itself.
-  public var insecureHttpLoopbackOnly: Bool
+  var insecureHttpLoopbackOnly: Bool
 
-  public init(
+  init(
     trustedPublicKeys: [Data],
     runtimeVersion: String,
     maxPackageSize: Int64 = 200 * 1024 * 1024,
@@ -66,7 +66,7 @@ public struct InstallerConfig: Sendable {
 }
 
 /// The same names as on Android; JavaScript sees the raw values.
-public enum InstallCode: String, Sendable, Equatable {
+enum InstallCode: String, Sendable, Equatable {
   /// Verified and waiting for the next launch.
   case staged = "STAGED"
   case alreadyPending = "ALREADY_PENDING"
@@ -90,33 +90,33 @@ public enum InstallCode: String, Sendable, Equatable {
   case storageError = "STORAGE_ERROR"
 }
 
-public struct InstallResult: Equatable, Sendable {
-  public var code: InstallCode
+struct InstallResult: Equatable, Sendable {
+  var code: InstallCode
   /// For logs; not stable.
-  public var detail: String?
-  public var httpStatus: Int?
+  var detail: String?
+  var httpStatus: Int?
 
-  public var isSuccess: Bool { code == .staged || code == .alreadyPending || code == .alreadyActive }
+  var isSuccess: Bool { code == .staged || code == .alreadyPending || code == .alreadyActive }
 
-  public init(_ code: InstallCode, detail: String? = nil, httpStatus: Int? = nil) {
+  init(_ code: InstallCode, detail: String? = nil, httpStatus: Int? = nil) {
     self.code = code
     self.detail = detail
     self.httpStatus = httpStatus
   }
 }
 
-public enum InstallPhase: String, Sendable, Equatable {
+enum InstallPhase: String, Sendable, Equatable {
   case downloading = "DOWNLOADING"
   case verifying = "VERIFYING"
   case staging = "STAGING"
 }
 
 /// Byte counts are set only while downloading. They can start above zero and can go back.
-public struct InstallProgress: Equatable, Sendable {
-  public var releaseId: String
-  public var phase: InstallPhase
-  public var receivedBytes: Int64?
-  public var totalBytes: Int64?
+struct InstallProgress: Equatable, Sendable {
+  var releaseId: String
+  var phase: InstallPhase
+  var receivedBytes: Int64?
+  var totalBytes: Int64?
 }
 
 /// Points between which an install can be cancelled or killed, in order. For tests.

@@ -17,15 +17,21 @@ internal class OtaEnvironment(
   val binaryVersion: String,
   val isDebugBuild: Boolean,
   val settings: Map<String, Any?>,
+  /** This process, or null when the platform would not say. */
+  val processName: String?,
+  /** The app's main process: the package name, unless the app renamed it. */
+  val mainProcessName: String,
 )
 
 /**
- * The OTA objects of one process. The host's launch code and, later, the native module share it;
+ * The OTA objects of one process. The host's launch code and the native module share it;
  * a second coordinator over the same directory would not share its lock.
  */
 internal class OtaRuntime private constructor(
   val config: InstallerConfig,
   val coordinator: BootCoordinator,
+  /** As the platform reports it, without the runtime version the store remembers with it. */
+  val binaryVersion: String,
   private val isDebugBuild: Boolean,
   private val log: (String) -> Unit,
 ) {
@@ -55,14 +61,34 @@ internal class OtaRuntime private constructor(
     ): OtaRuntime? =
       guarded(log, "set-up") {
         val app = environment()
+        // Only one process may write: the locks do not reach another one, and a launch there counts
+        // an attempt that nothing confirms. An unknown name counts as another process, because a
+        // missed update can be installed later and a good release rolled back cannot.
+        require(app.processName == app.mainProcessName) {
+          "OTA runs only in the main process, not in ${app.processName ?: "one with no known name"}"
+        }
         require(app.binaryVersion.isNotBlank()) { "the binary version is unknown" }
         val config = OtaSettings.parse(app.settings, app.isDebugBuild)
-        val store = BundleStore(BundleStoreConfig(app.otaDirectory, installedBinaryVersion = app.binaryVersion))
+        val store = BundleStore(
+            BundleStoreConfig(
+              app.otaDirectory,
+              installedBinaryVersion = storedVersion(app.binaryVersion, config.runtimeVersion),
+            ),
+          )
         // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
         guarded(log, "store") { store.initialize() }
         val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
-        OtaRuntime(config, BootCoordinator(store, watchdog), app.isDebugBuild, log)
+        OtaRuntime(config, BootCoordinator(store, watchdog), app.binaryVersion, app.isDebugBuild, log)
       }
+
+    /**
+     * What the store remembers of the binary. A slot is bound to its runtime version, so either part
+     * changing drops the slots. Both are free text; the length keeps them apart.
+     */
+    fun storedVersion(
+      binaryVersion: String,
+      runtimeVersion: String,
+    ): String = "${binaryVersion.toByteArray(Charsets.UTF_8).size}:$binaryVersion/$runtimeVersion"
 
     private inline fun <T> guarded(
       log: (String) -> Unit,

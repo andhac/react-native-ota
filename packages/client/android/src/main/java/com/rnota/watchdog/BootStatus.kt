@@ -3,7 +3,7 @@ package com.rnota.watchdog
 /**
  * Lifecycle status persisted in `boot.json`.
  */
-enum class BootStatus {
+internal enum class BootStatus {
   /** No boot in progress; last outcome was idle/reset or never started. */
   IDLE,
 

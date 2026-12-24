@@ -14,8 +14,8 @@ kotlin {
 sourceSets {
   main {
     kotlin.srcDirs("../android/src/main/java")
-    // Android framework glue; it holds no logic of its own.
-    kotlin.exclude("com/rnota/RNOta.kt")
+    // Android and React Native glue; it holds no logic of its own.
+    kotlin.exclude("com/rnota/RNOta.kt", "com/rnota/RNOtaModule.kt", "com/rnota/OtaPackage.kt")
   }
   test {
     kotlin.srcDirs("../android/src/test/java")

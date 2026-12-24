@@ -1,9 +1,9 @@
 import Foundation
 
-public struct BootResult: Equatable, Sendable {
-  public var bootAttempt: Int
-  public var status: BootStatus
-  public var requiresRollback: Bool
-  public var failureReason: BootFailureReason
-  public var consecutiveFailures: Int
+struct BootResult: Equatable, Sendable {
+  var bootAttempt: Int
+  var status: BootStatus
+  var requiresRollback: Bool
+  var failureReason: BootFailureReason
+  var consecutiveFailures: Int
 }

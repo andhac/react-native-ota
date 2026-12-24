@@ -1,6 +1,6 @@
 package com.rnota.verifier
 
-enum class VerificationStatus {
+internal enum class VerificationStatus {
   VERIFIED,
   REJECTED,
 }

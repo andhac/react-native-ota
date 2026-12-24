@@ -8,7 +8,7 @@ import java.io.IOException
  * Filesystem boundary for the store.
  * Production uses [DEFAULT]; unit tests inject crash / disk-full behavior.
  */
-interface FileIo {
+internal interface FileIo {
   fun writeAtomic(
     target: File,
     temporary: File,
@@ -39,7 +39,7 @@ interface FileIo {
 /**
  * Crash-injection points for atomic state writes (test harness).
  */
-enum class AtomicWriteCrashPoint {
+internal enum class AtomicWriteCrashPoint {
   NONE,
   AFTER_TEMP_WRITE,
   AFTER_TEMP_FSYNC,
@@ -114,7 +114,7 @@ internal class RealFileIo : FileIo {
 /**
  * Test double that can simulate mid-write crashes and disk-full errors.
  */
-class ControllableFileIo(
+internal class ControllableFileIo(
   private val delegate: FileIo = FileIo.DEFAULT,
   var crashPoint: AtomicWriteCrashPoint = AtomicWriteCrashPoint.NONE,
   var failWriteWithDiskFull: Boolean = false,
@@ -160,6 +160,6 @@ class ControllableFileIo(
   }
 }
 
-class SimulatedCrashException(
+internal class SimulatedCrashException(
   message: String,
 ) : RuntimeException(message)

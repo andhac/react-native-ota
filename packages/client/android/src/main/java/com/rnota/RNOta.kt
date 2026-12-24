@@ -1,9 +1,12 @@
 package com.rnota
 
+import android.app.ActivityManager
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import com.rnota.runtime.OtaEnvironment
 import com.rnota.runtime.OtaRuntime
@@ -15,6 +18,8 @@ import java.io.File
  * ```
  * getDefaultReactHost(context, packageList, jsBundleFilePath = RNOta.bundleFile(applicationContext))
  * ```
+ *
+ * OTA runs only in the app's main process; every other process gets the app's own bundle.
  *
  * Only gathers what [OtaRuntime] needs from the platform; it is not part of the JVM tests.
  */
@@ -56,6 +61,19 @@ object RNOta {
       binaryVersion = "${info.versionName.orEmpty()}+$build",
       isDebugBuild = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
       settings = settings,
+      processName = processName(context),
+      mainProcessName = context.applicationInfo.processName ?: name,
     )
+  }
+
+  private fun processName(context: Context): String? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return Application.getProcessName()
+    val activities = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val pid = Process.myPid()
+    return activities?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+      // The list can be empty or unavailable; the kernel's copy ends at the first NUL.
+      ?: runCatching { File("/proc/self/cmdline").readText().substringBefore('\u0000') }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
   }
 }

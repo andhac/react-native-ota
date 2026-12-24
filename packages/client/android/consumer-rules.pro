@@ -1,1 +1,1 @@
-# Placeholder — R8/ProGuard consumer rules added when native code ships (MS1+).
+# Nothing extra: the module is referenced directly, and React Native's rules keep the generated spec.

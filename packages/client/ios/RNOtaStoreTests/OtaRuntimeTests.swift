@@ -135,6 +135,23 @@ final class OtaRuntimeTests: XCTestCase {
     XCTAssertNil(updated.coordinator.launchedSlotId)
   }
 
+  func testLaunchAfterTheRuntimeVersionAloneChangesUsesTheAppBundle() throws {
+    try stage("rel-a", 1)
+    XCTAssertNotNil(try XCTUnwrap(runtime()).launchBundleURL())
+
+    let rebuilt = try XCTUnwrap(runtime(values: settings([OtaSettings.runtimeVersion: "2.0.0"])))
+
+    XCTAssertNil(rebuilt.launchBundleURL())
+  }
+
+  func testStoredVersionKeepsItsTwoPartsApart() {
+    XCTAssertEqual(OtaRuntime.storedVersion("1.0+1", "1.0.0"), "5:1.0+1/1.0.0")
+    // Bytes, so that both platforms write the same text.
+    XCTAssertEqual(OtaRuntime.storedVersion("é1", "2"), "3:é1/2")
+    let alike = [("a/b", "c"), ("a", "b/c"), ("1:a", "b"), ("1", ":a/b"), ("12", "3"), ("1", "23")]
+    XCTAssertEqual(Set(alike.map { OtaRuntime.storedVersion($0.0, $0.1) }).count, alike.count)
+  }
+
   func testLaunchInADebugBuildTouchesNothing() throws {
     try stage("rel-a", 1)
     let state = try Data(contentsOf: otaDir.appendingPathComponent("state.json"))
@@ -186,7 +203,9 @@ final class OtaRuntimeTests: XCTestCase {
   }
 
   private func stage(_ id: String, _ sequence: Int64) throws {
-    let store = BundleStore(config: BundleStoreConfig(otaDirectory: otaDir, installedBinaryVersion: "1.0+1"))
+    let store = BundleStore(config: BundleStoreConfig(
+      otaDirectory: otaDir, installedBinaryVersion: OtaRuntime.storedVersion("1.0+1", "1.0.0")
+    ))
     try store.initialize()
     let slot = try store.createSlot(id)
     try Data("bundle \(id)".utf8).write(to: slot.directory.appendingPathComponent("bundle.hbc"))

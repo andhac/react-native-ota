@@ -22,7 +22,7 @@
     "android",
     "ios",
     "react-native-ota.podspec",
-    "react-native.config.js"
+    "react-native.config.cjs"
   ],
   "scripts": {
     "build": "tsc -b",
@@ -32,7 +32,7 @@
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "*"
+    "react-native": ">=0.82"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -54,6 +54,16 @@
     "jsSrcsDir": "src/native",
     "android": {
       "javaPackageName": "com.rnota"
+    },
+    "ios": {
+      "modulesProvider": {
+        "RNOta": "RNOtaModule"
+      }
     }
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "react": "19.3.0",
+    "react-native": "0.89.1"
   }
 }

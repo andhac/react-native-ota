@@ -16,7 +16,7 @@ import kotlin.concurrent.withLock
  *
  * All public methods are synchronous and filesystem-only.
  */
-class BootWatchdog(
+internal class BootWatchdog(
   private val config: BootWatchdogConfig,
 ) {
   private val lock = ReentrantLock()

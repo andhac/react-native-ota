@@ -19,7 +19,7 @@ import java.net.URL
  * [download] blocks; call it from a worker thread. Background scheduling (WorkManager) is not
  * part of this class.
  */
-class OtaDownloader(
+internal class OtaDownloader(
   private val config: DownloadConfig,
 ) {
   private val downloadsDir = File(config.otaDirectory, OtaPaths.DOWNLOADS_DIR_NAME)

@@ -5,7 +5,7 @@ package com.rnota.rollback
  *
  * @property toSlotId null means embedded bundle.
  */
-data class RollbackResult(
+internal data class RollbackResult(
   val performed: Boolean,
   val decision: RollbackDecision,
   val reason: RollbackReason,

@@ -153,6 +153,26 @@ class OtaRuntimeTest {
   }
 
   @Test
+  fun launch_afterTheRuntimeVersionAloneChanges_usesTheAppBundle() {
+    stage("rel-a", 1)
+    assertNotNull(runtime()!!.launchBundlePath())
+
+    val rebuilt = runtime(values = settings(OtaSettings.RUNTIME_VERSION to "2.0.0"))!!
+
+    assertNull(rebuilt.launchBundlePath())
+  }
+
+  @Test
+  fun storedVersion_keepsItsTwoPartsApart() {
+    assertEquals("5:1.0+1/1.0.0", OtaRuntime.storedVersion("1.0+1", "1.0.0"))
+    // Bytes, so that both platforms write the same text.
+    assertEquals("3:é1/2", OtaRuntime.storedVersion("é1", "2"))
+    val alike =
+      listOf("a/b" to "c", "a" to "b/c", "1:a" to "b", "1" to ":a/b", "12" to "3", "1" to "23")
+    assertEquals(alike.size, alike.map { OtaRuntime.storedVersion(it.first, it.second) }.toSet().size)
+  }
+
+  @Test
   fun launch_inADebugBuild_touchesNothing() {
     stage("rel-a", 1)
     val state = File(otaDir, "state.json").readText()
@@ -165,6 +185,24 @@ class OtaRuntimeTest {
     assertFalse(runtime.coordinator.notifyAppReady())
     assertEquals(state, File(otaDir, "state.json").readText())
     assertEquals(boot, File(otaDir, "boot.json").readText())
+  }
+
+  @Test
+  fun otherProcesses_getTheAppBundleAndTouchNothing() {
+    for (name in listOf("com.example:push", "com.example.other", "", null)) {
+      assertNull(name, OtaRuntime.create({ environment(processName = name) }) { log.add(it) })
+      assertFalse(name, otaDir.exists())
+    }
+  }
+
+  @Test
+  fun aRenamedMainProcess_runsOta() {
+    stage("rel-a", 1)
+
+    val runtime =
+      OtaRuntime.create({ environment(processName = "com.example:ui", mainProcessName = "com.example:ui") }) {}
+
+    assertNotNull(runtime!!.launchBundlePath())
   }
 
   @Test
@@ -208,7 +246,9 @@ class OtaRuntimeTest {
     binaryVersion: String = "1.0+1",
     isDebugBuild: Boolean = false,
     values: Map<String, Any?> = settings(),
-  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values)
+    processName: String? = "com.example",
+    mainProcessName: String = "com.example",
+  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values, processName, mainProcessName)
 
   private fun runtime(
     binaryVersion: String = "1.0+1",
@@ -220,7 +260,7 @@ class OtaRuntimeTest {
     id: String,
     sequence: Long,
   ) {
-    val store = BundleStore(BundleStoreConfig(otaDirectory = otaDir, installedBinaryVersion = "1.0+1"))
+    val store = BundleStore(BundleStoreConfig(otaDirectory = otaDir, installedBinaryVersion = OtaRuntime.storedVersion("1.0+1", "1.0.0")))
     store.initialize()
     File(store.createSlot(id).directory, "bundle.hbc").writeText("bundle $id")
     store.stagePendingRelease(id, sequence, "0".repeat(64))

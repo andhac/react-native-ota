@@ -9,18 +9,21 @@ struct OtaEnvironment {
   var settings: [String: Any]
 }
 
-/// The OTA objects of one process. The host's launch code and, later, the native module share it;
+/// The OTA objects of one process. The host's launch code and the native module share it;
 /// a second coordinator over the same directory would not share its lock. Mirrors `OtaRuntime.kt`.
 final class OtaRuntime: @unchecked Sendable {
   let config: InstallerConfig
   let coordinator: BootCoordinator
+  /// As the platform reports it, without the runtime version the store remembers with it.
+  let binaryVersion: String
   private let isDebugBuild: Bool
   private let lock = NSLock()
   private var created: OtaInstaller?
 
-  private init(config: InstallerConfig, coordinator: BootCoordinator, isDebugBuild: Bool) {
+  private init(config: InstallerConfig, coordinator: BootCoordinator, binaryVersion: String, isDebugBuild: Bool) {
     self.config = config
     self.coordinator = coordinator
+    self.binaryVersion = binaryVersion
     self.isDebugBuild = isDebugBuild
   }
 
@@ -34,6 +37,12 @@ final class OtaRuntime: @unchecked Sendable {
     return installer
   }
 
+  /// What the store remembers of the binary. A slot is bound to its runtime version, so either part
+  /// changing drops the slots. Both are free text; the length keeps them apart.
+  static func storedVersion(_ binaryVersion: String, _ runtimeVersion: String) -> String {
+    "\(binaryVersion.utf8.count):\(binaryVersion)/\(runtimeVersion)"
+  }
+
   /// Nil when OTA cannot run safely; the app then uses its own bundle.
   static func create(environment: () throws -> OtaEnvironment, log: (String) -> Void) -> OtaRuntime? {
     do {
@@ -43,7 +52,10 @@ final class OtaRuntime: @unchecked Sendable {
       }
       let config = try OtaSettings.parse(app.settings, isDebugBuild: app.isDebugBuild)
       let store = BundleStore(
-        config: BundleStoreConfig(otaDirectory: app.otaDirectory, installedBinaryVersion: app.binaryVersion)
+        config: BundleStoreConfig(
+          otaDirectory: app.otaDirectory,
+          installedBinaryVersion: storedVersion(app.binaryVersion, config.runtimeVersion)
+        )
       )
       // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
       do { try store.initialize() } catch { log("OTA store failed: \(error)") }
@@ -51,6 +63,7 @@ final class OtaRuntime: @unchecked Sendable {
       return OtaRuntime(
         config: config,
         coordinator: BootCoordinator(store: store, watchdog: watchdog),
+        binaryVersion: app.binaryVersion,
         isDebugBuild: app.isDebugBuild
       )
     } catch {

@@ -7,7 +7,7 @@ import Foundation
 ///
 /// ``download(_:cancellation:onProgress:)`` blocks; call it from a background queue. A background
 /// `URLSession` is not part of this class.
-public final class OtaDownloader: @unchecked Sendable {
+final class OtaDownloader: @unchecked Sendable {
   private static let packageName = "package.zip"
   private static let partName = "package.zip.part"
   private static let resumeName = "resume"
@@ -16,19 +16,19 @@ public final class OtaDownloader: @unchecked Sendable {
   private let io: FileIo
   private let downloadsDir: URL
 
-  public init(config: DownloadConfig) {
+  init(config: DownloadConfig) {
     self.config = config
     self.io = config.fileIo
     self.downloadsDir = config.otaDirectory.appendingPathComponent(OtaPaths.downloadsDirName, isDirectory: true)
   }
 
   /// Where a completed package is left.
-  public func packageFile(_ id: String) -> URL {
+  func packageFile(_ id: String) -> URL {
     directory(id).appendingPathComponent(Self.packageName)
   }
 
   /// Never throws. `onProgress` receives (received, expected) on a background queue.
-  public func download(
+  func download(
     _ request: DownloadRequest,
     cancellation: DownloadCancellation = DownloadCancellation(),
     onProgress: ((Int64, Int64) -> Void)? = nil
@@ -47,7 +47,7 @@ public final class OtaDownloader: @unchecked Sendable {
   /// Removes the partial or completed package for `id`. Returns false, and removes nothing, while
   /// a download of it is running.
   @discardableResult
-  public func discard(_ id: String) throws -> Bool {
+  func discard(_ id: String) throws -> Bool {
     guard OtaStateCodec.isValidSlotId(id) else { throw BundleStoreException.invalidSlotId(id) }
     return try ActiveDownloads.shared.whileLocked { active in
       let directory = directory(id)
@@ -59,7 +59,7 @@ public final class OtaDownloader: @unchecked Sendable {
 
   /// Removes every download whose id is not in `keep`, except running ones. Returns their names.
   @discardableResult
-  public func prune(keep: Set<String>) throws -> [String] {
+  func prune(keep: Set<String>) throws -> [String] {
     try ActiveDownloads.shared.whileLocked { active in
       let stale = try io.listDirectoryNames(downloadsDir)
         .filter { !keep.contains($0) && !active.contains(directory($0).path) }

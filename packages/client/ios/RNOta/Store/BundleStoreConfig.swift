@@ -1,13 +1,13 @@
 import Foundation
 
 /// Configuration for ``BundleStore``.
-public struct BundleStoreConfig: Sendable {
-  public var otaDirectory: URL
-  public var installedBinaryVersion: String?
-  public var supportedSchemaVersion: Int
-  public var fileIo: FileIo
+struct BundleStoreConfig: Sendable {
+  var otaDirectory: URL
+  var installedBinaryVersion: String?
+  var supportedSchemaVersion: Int
+  var fileIo: FileIo
 
-  public init(
+  init(
     otaDirectory: URL,
     installedBinaryVersion: String? = nil,
     supportedSchemaVersion: Int = OtaPaths.supportedSchemaVersion,

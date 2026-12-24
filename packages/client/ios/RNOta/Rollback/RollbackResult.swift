@@ -1,11 +1,11 @@
 import Foundation
 
-public struct RollbackResult: Equatable, Sendable {
-  public var performed: Bool
-  public var decision: RollbackDecision
-  public var reason: RollbackReason
-  public var fromSlotId: String?
-  public var toSlotId: String?
-  public var activeSlotAfter: String?
-  public var pendingCleared: Bool
+struct RollbackResult: Equatable, Sendable {
+  var performed: Bool
+  var decision: RollbackDecision
+  var reason: RollbackReason
+  var fromSlotId: String?
+  var toSlotId: String?
+  var activeSlotAfter: String?
+  var pendingCleared: Bool
 }

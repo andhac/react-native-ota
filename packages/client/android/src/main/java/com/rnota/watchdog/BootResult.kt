@@ -3,7 +3,7 @@ package com.rnota.watchdog
 /**
  * Outcome of [BootWatchdog.beginBoot] (and readable snapshot fields).
  */
-data class BootResult(
+internal data class BootResult(
   val bootAttempt: Int,
   val status: BootStatus,
   val requiresRollback: Boolean,

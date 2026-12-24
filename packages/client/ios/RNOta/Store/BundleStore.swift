@@ -6,7 +6,7 @@ import Foundation
 /// Deliberately unaware of networking, crypto, and React Native bundle loading.
 ///
 /// Thread-safe via an internal lock. Feature-equivalent to Android `BundleStore`.
-public final class BundleStore: @unchecked Sendable {
+final class BundleStore: @unchecked Sendable {
   private let config: BundleStoreConfig
   private let io: FileIo
   private let lock = NSRecursiveLock()
@@ -24,9 +24,9 @@ public final class BundleStore: @unchecked Sendable {
   var fileIo: FileIo { io }
 
   /// Version of the running binary, as configured.
-  public var installedBinaryVersion: String? { config.installedBinaryVersion }
+  var installedBinaryVersion: String? { config.installedBinaryVersion }
 
-  public init(config: BundleStoreConfig) {
+  init(config: BundleStoreConfig) {
     self.config = config
     self.io = config.fileIo
     self.otaDir = config.otaDirectory
@@ -110,7 +110,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func slotExists(_ slotId: String) -> Bool {
+  func slotExists(_ slotId: String) -> Bool {
     withLock {
       guard OtaStateCodec.isValidSlotId(slotId) else { return false }
       return io.isDirectory(slotDirectory(slotId))
@@ -118,7 +118,7 @@ public final class BundleStore: @unchecked Sendable {
   }
 
   /// Explicit directory scan — call only when listing is required.
-  public func listSlots() throws -> [SlotInfo] {
+  func listSlots() throws -> [SlotInfo] {
     try withLock {
       try ensureLayout()
       let names = try io.listDirectoryNames(slotsDir)
@@ -252,31 +252,31 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func slotDirectory(_ slotId: String) -> URL {
+  func slotDirectory(_ slotId: String) -> URL {
     slotsDir.appendingPathComponent(slotId)
   }
 
-  public func bundlePath(_ slotId: String) -> URL {
+  func bundlePath(_ slotId: String) -> URL {
     slotDirectory(slotId).appendingPathComponent(OtaPaths.bundleFileName)
   }
 
-  public func manifestPath(_ slotId: String) -> URL {
+  func manifestPath(_ slotId: String) -> URL {
     slotDirectory(slotId).appendingPathComponent(OtaPaths.manifestFileName)
   }
 
-  public func assetsDirectory(_ slotId: String) -> URL {
+  func assetsDirectory(_ slotId: String) -> URL {
     slotDirectory(slotId).appendingPathComponent(OtaPaths.assetsDirName)
   }
 
   /// Snapshot of what this instance last loaded or wrote: ``BundleState/empty`` until then, and
   /// stale if another instance has written since. Not for deciding what to change.
-  public func currentState() -> BundleState {
+  func currentState() -> BundleState {
     withLock { cachedState }
   }
 
   /// Read-only snapshot of `state.json` for M1 Bundle Resolver.
   /// Does **not** create layout, recover, or write.
-  public func peekState() -> BundleState {
+  func peekState() -> BundleState {
     (try? readStateStrict()) ?? .empty
   }
 
@@ -289,7 +289,7 @@ public final class BundleStore: @unchecked Sendable {
   }
 
   /// True when `slots/<id>/bundle.hbc` exists as a regular file. Read-only.
-  public func hasCommittedBundle(_ slotId: String) -> Bool {
+  func hasCommittedBundle(_ slotId: String) -> Bool {
     withLock {
       OtaStateCodec.isValidSlotId(slotId) && isCommittedLocked(slotId)
     }

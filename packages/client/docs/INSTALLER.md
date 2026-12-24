@@ -36,7 +36,9 @@ JavaScript can itself be an OTA bundle, so it must not choose what is trusted. I
 | `insecureHttpLoopbackOnly` | `true`; plain HTTP, if allowed, only to the device itself |
 | `minimumSequence` | none; the lowest sequence this binary accepts (equal is allowed) |
 
-## Host contract
+## Caller contract
+
+The installer is internal to the library; the [Runtime](RUNTIME.md) is its caller.
 
 1. Create one installer for the process's `BootCoordinator`. It uses the coordinator's Bundle Store.
 2. Call `install(offer, cancellation, onProgress)` off the main thread. It blocks and never throws.

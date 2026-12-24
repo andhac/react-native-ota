@@ -3,7 +3,7 @@ package com.rnota.rollback
 /**
  * Why a rollback decision was made or skipped.
  */
-enum class RollbackReason {
+internal enum class RollbackReason {
   NONE,
   /** [com.rnota.watchdog.BootWatchdog.requiresRollback] was false. */
   NOT_REQUIRED,
