@@ -210,8 +210,8 @@ final class BundleVerifierTests: XCTestCase {
       VerificationRequest(
         bundleFile: bundle,
         expectedSha256Hex: hash,
-        expectedSizeBytes: 999,
-        allowedRoot: root
+        allowedRoot: root,
+        expectedSizeBytes: 999
       )
     )
 
