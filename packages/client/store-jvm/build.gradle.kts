@@ -20,6 +20,9 @@ sourceSets {
 }
 
 dependencies {
+  // Keep in step with android/build.gradle.
+  implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.0.21")
 }
