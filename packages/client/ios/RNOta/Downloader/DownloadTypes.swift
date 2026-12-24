@@ -45,7 +45,7 @@ public struct DownloadConfig: Sendable {
     allowInsecureHttp: Bool = false,
     maxPackageSize: Int64 = 200 * 1024 * 1024,
     freeSpaceReserve: Int64 = 50 * 1024 * 1024,
-    freeSpace: @escaping @Sendable (URL) -> Int64? = { DownloadConfig.usableBytes(at: $0) },
+    freeSpace: @escaping @Sendable (URL) -> Int64? = { FreeSpace.usableBytes(at: $0) },
     fileIo: FileIo = RealFileIo(),
     pause: @escaping @Sendable (Int, DownloadCancellation) -> Void = { millis, cancellation in
       cancellation.wait(milliseconds: millis)
@@ -66,21 +66,6 @@ public struct DownloadConfig: Sendable {
     self.freeSpace = freeSpace
     self.fileIo = fileIo
     self.pause = pause
-  }
-
-  /// Counts space the system would purge to make room, where the volume reports it.
-  public static func usableBytes(at directory: URL) -> Int64? {
-    var existing = directory.standardizedFileURL
-    while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
-      existing.deleteLastPathComponent()
-    }
-    let values = try? existing.resourceValues(forKeys: [
-      .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
-    ])
-    if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 {
-      return important
-    }
-    return values?.volumeAvailableCapacity.map(Int64.init)
   }
 }
 

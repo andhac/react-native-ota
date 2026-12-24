@@ -31,22 +31,7 @@ struct ExtractionConfig {
   /// Space left free after unpacking.
   var freeSpaceReserve: Int64 = 50 * 1024 * 1024
   /// Nil when the platform cannot say, which does not block unpacking.
-  var freeSpace: (URL) -> Int64? = ExtractionConfig.usableBytes(at:)
-
-  /// Counts space the system would purge to make room, where the volume reports it.
-  static func usableBytes(at directory: URL) -> Int64? {
-    var existing = directory.standardizedFileURL
-    while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
-      existing.deleteLastPathComponent()
-    }
-    let values = try? existing.resourceValues(forKeys: [
-      .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
-    ])
-    if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 {
-      return important
-    }
-    return values?.volumeAvailableCapacity.map(Int64.init)
-  }
+  var freeSpace: (URL) -> Int64? = FreeSpace.usableBytes(at:)
 }
 
 /// Unpacks a package into a new directory: exactly the files the signed manifest lists, or nothing.

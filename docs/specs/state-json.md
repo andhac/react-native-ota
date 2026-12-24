@@ -41,6 +41,10 @@
 | `rejectedReleases` | string \| null | SHA-256 (64 lowercase hex) of the signed manifest payload of each release the watchdog rolled back, comma separated, oldest first, at most 20. |
 | `slotReleases` | string \| null | `slot-id=hash` pairs, comma separated, sorted by slot id: the payload hash of each staged slot that can still run. A rollback reads the hash from here, never from the slot. |
 
+The sequence mark is what blocks a release: a rejected hash covers its `sequence`, which is never
+above the mark. The rejected list supplies the reason, so that the refusal can be reported as
+"rolled back" rather than as an old release.
+
 A binary update clears all three with the slot references. A value that cannot be used is dropped
 on its own; it does not make the file invalid. A v1 file loads with the three fields empty and is
 rewritten as v2. A library that only knows v1 treats a v2 file as unusable and boots embedded.
