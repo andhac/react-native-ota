@@ -4,9 +4,9 @@ The device-plane npm library: TypeScript SDK + Android (Kotlin) + iOS (Swift) na
 
 ## Status
 
-Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier, Archive Extractor, Boot Coordinator, Downloader core, Installer, Runtime (configuration and launch helpers), and the TurboModule with its JavaScript API. The Android example app builds and starts; no update has run on a device, and no iOS app has been built.
+Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier, Archive Extractor, Boot Coordinator, Downloader core, Installer, Runtime (configuration and launch helpers), and the TurboModule with its JavaScript API. The [example app](../../example) builds in release and starts on an Android phone and on the iOS simulator; no update has run on either.
 
-Not yet: an example app, signing tooling and key embedding, background downloading, `sync()` and the React hook.
+Not yet: signing tooling and key embedding, background downloading, `sync()` and the React hook.
 
 ## Docs
 
