@@ -7,6 +7,8 @@ public enum OtaPaths {
   public static let stateTempFileName = "state.json.tmp"
   public static let bootFileName = "boot.json"
   public static let slotsDirName = "slots"
+  /// Where the installer builds a slot, and where slots wait to be deleted.
+  public static let stagingDirName = "staging"
   public static let downloadsDirName = "downloads"
   public static let bundleFileName = "bundle.hbc"
   public static let manifestFileName = "manifest.json"

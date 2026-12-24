@@ -15,6 +15,8 @@ data class DownloadRequest(
   val id: String,
   val url: String,
   val expectedSize: Long,
+  /** Space that will be needed once the package is complete, checked before downloading. */
+  val reservedBytes: Long = 0,
 )
 
 /**

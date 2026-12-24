@@ -19,6 +19,10 @@ public final class BundleStore: @unchecked Sendable {
 
   private var cachedState: BundleState = .empty
 
+  var directory: URL { otaDir }
+
+  var fileIo: FileIo { io }
+
   /// Version of the running binary, as configured.
   public var installedBinaryVersion: String? { config.installedBinaryVersion }
 
@@ -138,7 +142,10 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func setPendingSlot(_ slotId: String?) throws {
+  /// Moves the pending pointer alone, checking and recording nothing. Releases are staged with
+  /// ``stagePendingRelease(_:sequence:manifestSha256Hex:)``; outside this module only
+  /// ``clearPendingSlot()`` is available.
+  func setPendingSlot(_ slotId: String?) throws {
     try withLock {
       if let slotId {
         try requireValidSlotId(slotId)
@@ -221,6 +228,27 @@ public final class BundleStore: @unchecked Sendable {
         }
       }
       return deleted.sorted()
+    }
+  }
+
+  /// Moves every slot that no pointer names, and that is not in `keep`, into `into`. Only renames,
+  /// so that the lock is held briefly; the caller deletes the returned directories afterwards.
+  func detachUnreferencedSlots(keep: Set<String>, into: URL) throws -> [URL] {
+    try withLock {
+      let referenced = try reloadLocked().referencedSlotIds()
+      try io.createDirectory(into)
+      return try io.listDirectoryNames(slotsDir)
+        .filter { !referenced.contains($0) && !keep.contains($0) }
+        .compactMap { name in
+          // A leading dot is not a valid slot id, so this never collides with a slot being built.
+          let target = into.appendingPathComponent(".trash-\(UUID().uuidString)")
+          do {
+            try io.moveItem(from: slotsDir.appendingPathComponent(name), to: target)
+            return target
+          } catch {
+            return nil // Left where it is; the next cleanup tries again.
+          }
+        }
     }
   }
 

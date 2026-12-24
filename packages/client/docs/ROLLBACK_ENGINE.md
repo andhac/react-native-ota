@@ -102,6 +102,9 @@ as empty.
 | `rollbackToPrevious()` | Explicit previous (or embedded if unusable) |
 | `rollbackToEmbedded()` | Explicit clear to embedded |
 
+In a running app call the Boot Coordinator's methods of the same names. The engine takes no lock
+and does not cancel a running install.
+
 ---
 
 ## State transition example

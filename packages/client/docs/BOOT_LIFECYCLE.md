@@ -54,6 +54,15 @@ Confirms the slot this coordinator launched. It returns `false` and writes nothi
 embedded launch, or when a rollback has happened since the launch. It throws if the
 confirmation cannot be written.
 
+## Retreats and staging
+
+Every change to the slot pointers happens under the coordinator's lock: launches, retreats and the
+installer's staging step. Keep one coordinator per process.
+
+`rollbackToEmbedded()` and `rollbackToPrevious()` cancel a running install first, so that it cannot
+stage a release afterwards. They do not wait for it. Slots launched in this process are not deleted
+until the process ends. Lock order: [INSTALLER.md](INSTALLER.md).
+
 ## When something fails
 
 | Failure | Result |
@@ -72,7 +81,7 @@ confirmation cannot be written.
 - With the default `maxFailedAttempts = 2`, a slot gets two unconfirmed launches and the third
   rolls it back. A user who closes the app twice before it is ready causes a false rollback;
   exit-reason APIs are not consulted yet.
-- A rolled-back release is not remembered. The Update Manager must record it, or it will stage
-  the same release again.
+- A rolled-back release is remembered by its manifest hash and refused. See
+  [BUNDLE_STORE.md](BUNDLE_STORE.md).
 - A new binary with an unchanged version string is not detected.
 - A rollback that is due also drops a staged update; it has to be staged again.

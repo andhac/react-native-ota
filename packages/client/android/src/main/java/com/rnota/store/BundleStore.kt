@@ -1,6 +1,7 @@
 package com.rnota.store
 
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -26,6 +27,10 @@ class BundleStore(
 
   @Volatile
   private var cachedState: BundleState = BundleState.EMPTY
+
+  internal val directory: File get() = otaDir
+
+  internal val fileIo: FileIo get() = io
 
   /** `versionName` of the running binary, as configured. */
   val installedBinaryVersion: String?
@@ -133,7 +138,11 @@ class BundleStore(
       cachedState = next
     }
 
-  fun setPendingSlot(slotId: String?) =
+  /**
+   * Moves the pending pointer alone, checking and recording nothing. Releases are staged with
+   * [stagePendingRelease]; outside this module only [clearPendingSlot] is available.
+   */
+  internal fun setPendingSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -224,6 +233,33 @@ class BundleStore(
         }
       }
       deleted.sorted()
+    }
+
+  /**
+   * Moves every slot that no pointer names, and that is not in [keep], into [into]. Only renames,
+   * so that the lock is held briefly; the caller deletes the returned directories afterwards.
+   */
+  internal fun detachUnreferencedSlots(
+    keep: Set<String>,
+    into: File,
+  ): List<File> =
+    lock.withLock {
+      val referenced = reloadLocked().referencedSlotIds()
+      if (!io.mkdir(into)) {
+        throw BundleStoreException.IoFailure("Cannot create $into")
+      }
+      io.listNames(slotsDir)
+        .filter { it !in referenced && it !in keep }
+        .mapNotNull { name ->
+          // A leading dot is not a valid slot id, so this never collides with a slot being built.
+          val target = File(into, ".trash-${UUID.randomUUID()}")
+          try {
+            io.rename(File(slotsDir, name), target)
+            target
+          } catch (_: Exception) {
+            null // Left where it is; the next cleanup tries again.
+          }
+        }
     }
 
   /** Path helpers for other modules (Downloader writes into these). */

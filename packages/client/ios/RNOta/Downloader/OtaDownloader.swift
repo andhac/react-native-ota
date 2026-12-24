@@ -119,7 +119,7 @@ public final class OtaDownloader: @unchecked Sendable {
   private func requireSpace(_ request: DownloadRequest, _ resume: Resume?) throws {
     guard let free = config.freeSpace(directory(request.id)) else { return }
     let remaining = request.expectedSize - (resume?.offset ?? 0)
-    if free - config.freeSpaceReserve < remaining {
+    if free - config.freeSpaceReserve - request.reservedBytes < remaining {
       throw Failure(.diskFull)
     }
   }
@@ -321,7 +321,7 @@ public final class OtaDownloader: @unchecked Sendable {
   ]
 
   private func invalidReason(_ request: DownloadRequest) -> DownloadFailureReason? {
-    guard OtaStateCodec.isValidSlotId(request.id), request.expectedSize > 0,
+    guard OtaStateCodec.isValidSlotId(request.id), request.expectedSize > 0, request.reservedBytes >= 0,
           let url = URL(string: request.url)
     else { return .invalidRequest }
     if request.expectedSize > config.maxPackageSize { return .tooLarge }
