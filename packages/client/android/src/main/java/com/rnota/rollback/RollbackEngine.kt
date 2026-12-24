@@ -2,6 +2,7 @@ package com.rnota.rollback
 
 import com.rnota.store.BundleState
 import com.rnota.store.BundleStore
+import com.rnota.store.OtaStateCodec
 import com.rnota.watchdog.BootWatchdog
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -11,6 +12,9 @@ import kotlin.concurrent.withLock
  *
  * Performs pointer flips on [BundleStore] when [BootWatchdog] reports failure
  * (or when an explicit rollback API is called). Never deletes slots or runs GC.
+ *
+ * A release the watchdog condemned is added to the rejected list in the same `state.json` write
+ * that moves the pointers. An explicit retreat rejects nothing.
  *
  * Uses only Bundle Store APIs for `state.json`. Every call throws when that file exists but
  * cannot be read: an unreadable state must not be mistaken for one that is already rolled back.
@@ -167,12 +171,17 @@ class RollbackEngine(
   ): RollbackResult {
     val before = store.readStateStrict()
     val from = before.activeSlot
+    val rejected = rejectedAfter(before)
     val already =
       before.activeSlot == plan.toSlotId &&
         before.pendingSlot == null &&
         before.previousSlot == null
 
     if (already) {
+      // The failed slot can be gone from state.json while the pointers are already at the target.
+      if (rejected != before.rejectedReleases) {
+        store.saveState(before.copy(rejectedReleases = rejected))
+      }
       // Still clear watchdog if it was asking for rollback or a transition is unacknowledged.
       if (watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != null) {
         watchdog.reset()
@@ -199,6 +208,7 @@ class RollbackEngine(
         activeSlot = plan.toSlotId,
         pendingSlot = null,
         previousSlot = null,
+        rejectedReleases = rejected,
       ),
     )
 
@@ -226,6 +236,23 @@ class RollbackEngine(
       activeSlotAfter = plan.toSlotId,
       pendingCleared = true,
     )
+  }
+
+  /**
+   * The rejected list to store with this transition. Uses only what `state.json` recorded at
+   * staging time; with no record, the rollback goes ahead and rejects nothing. Only the slot the
+   * watchdog names is rejected: after an interrupted rollback the active slot is the good one.
+   */
+  private fun rejectedAfter(state: BundleState): List<String> {
+    if (!watchdog.requiresRollback()) {
+      return state.rejectedReleases
+    }
+    val failed = watchdog.currentState().bootSlot
+    val hash = failed?.let { state.slotReleases[it] } ?: return state.rejectedReleases
+    if (hash in state.rejectedReleases) {
+      return state.rejectedReleases
+    }
+    return OtaStateCodec.sanitizeRejected(state.rejectedReleases + hash)
   }
 
   private fun noOp(

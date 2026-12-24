@@ -40,6 +40,13 @@ final class ManifestVerificationTests: XCTestCase {
     }
   }
 
+  /// The same value is asserted on Android: it is what the rejected-release list stores.
+  func testPayloadHashMatchesAcrossPlatforms() throws {
+    let bytes = try Data(contentsOf: fixtures.appendingPathComponent("valid.json"))
+    guard case .ok(let manifest) = ManifestCodec.parse(bytes) else { return XCTFail("valid.json must parse") }
+    XCTAssertEqual(manifest.payloadSha256Hex, "0cf41d0efa6a81c177e6d46dbcafc0bb22cfb51bb6434a0ec042ed9bf08ba889")
+  }
+
   func testSignedManifestIsAcceptedWithEveryField() throws {
     let text = manifest()
     guard case let .verified(parsed) = try verify(text) else { return XCTFail("rejected") }

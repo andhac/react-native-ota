@@ -32,7 +32,7 @@ Both platforms expose the **same logical API** and obey [state-json.md](state-js
 
 ```
 <app-data>/ota/
-├── state.json          ← pointer file (schema v1)
+├── state.json          ← pointer file (schema v2)
 ├── state.json.tmp      ← write staging only
 ├── boot.json           ← created empty (`{}`); owned by M6 later
 └── slots/
@@ -78,6 +78,20 @@ Every change that depends on the current pointers (`setActiveSlot`, `setPendingS
 first, so it works on a store that was never loaded and sees writes made by another instance.
 Instances do not share a lock, so two of them must not write at the same time.
 
+`stagePendingRelease(slotId, sequence, manifestSha256Hex)` is how a verified release is staged.
+It writes the pending pointer, the sequence mark and the release hash in one replace, and refuses:
+
+| Refusal | Exception |
+|---|---|
+| The release was rolled back on this binary | `ReleaseRejected` |
+| `sequence` is not higher than every one staged before | `StaleSequence` |
+| The slot is the active or previous one | `SlotInUse` |
+| `sequence` or the hash is malformed | `InvalidRelease` |
+
+`setPendingSlot` moves only the pointer: it checks and records nothing, so an installer must not
+use it. A release that was staged and then dropped by a retreat before it ran cannot be staged
+again; it has to be published with a higher sequence.
+
 Invariant after recovery: every non-null pointer references a committed slot, or the pointer is cleared (embedded bundle remains the ultimate fallback once M1 exists).
 
 Crash injection tests cover: after temp write, after fsync, before rename, after rename.
@@ -101,7 +115,7 @@ Keeping IO policy out of the store means crash recovery stays local and testable
 
 ```
 M4 Downloader  --writes-->  slots/<id>/{bundle.hbc, assets/...}
-M5 Verifier    --ok------>  BundleStore.setPendingSlot(id)
+Installer      --ok------>  BundleStore.stagePendingRelease(id, sequence, hash)
 M3 Manager     --apply--->  (M6) BundleStore.setPrevious/setActive/clearPending
 M6 Watchdog    --rollback-> BundleStore pointer flips + garbageCollect()
 M1 Resolver    --reads--->  state.json + stat(active bundle)   [not in this milestone]

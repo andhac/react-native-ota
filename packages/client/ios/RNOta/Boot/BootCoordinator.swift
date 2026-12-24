@@ -71,12 +71,8 @@ public final class BootCoordinator: @unchecked Sendable {
     guard let written = state.installedBinaryVersion, written != current else { return }
     // Watchdog first: if the process dies in between, the version still differs next launch.
     try watchdog.reset(forgetConfirmed: true)
-    try store.saveState(
-      BundleState(
-        schemaVersion: state.schemaVersion,
-        installedBinaryVersion: current
-      )
-    )
+    // A new binary starts clean: no slots, no sequence mark, no rejected releases.
+    try store.saveState(BundleState(installedBinaryVersion: current))
   }
 
   private func promotePending() throws {

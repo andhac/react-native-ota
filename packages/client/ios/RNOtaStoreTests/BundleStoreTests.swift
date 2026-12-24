@@ -50,7 +50,7 @@ final class BundleStoreTests: XCTestCase {
     let json = #"{"schemaVersion":99,"installedBinaryVersion":null,"activeSlot":null,"pendingSlot":null,"previousSlot":null}"#
     try Data(json.utf8).write(to: otaDir.appendingPathComponent(OtaPaths.stateFileName))
     let state = try store.loadState()
-    XCTAssertEqual(state.schemaVersion, 1)
+    XCTAssertEqual(state.schemaVersion, 2)
     XCTAssertNil(state.activeSlot)
   }
 

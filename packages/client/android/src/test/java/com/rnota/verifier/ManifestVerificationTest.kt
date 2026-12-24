@@ -99,6 +99,16 @@ class ManifestVerificationTest {
     assertRejected("oversized", VerificationFailureReason.MANIFEST_INVALID, verify(text))
   }
 
+  /** The same value is asserted on iOS: it is what the rejected-release list stores. */
+  @Test
+  fun payloadHash_matchesAcrossPlatforms() {
+    val parsed = ManifestCodec.parse(File(fixtures, "valid.json").readBytes()) as ManifestParseResult.Ok
+    assertEquals(
+      "0cf41d0efa6a81c177e6d46dbcafc0bb22cfb51bb6434a0ec042ed9bf08ba889",
+      parsed.manifest.payloadSha256Hex,
+    )
+  }
+
   private fun manifest(
     releaseId: String = "rel-1",
     sequence: Long = 5,

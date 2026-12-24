@@ -59,6 +59,9 @@ class BundleStore(
           activeSlot = OtaStateCodec.sanitizeSlotId(state.activeSlot),
           pendingSlot = OtaStateCodec.sanitizeSlotId(state.pendingSlot),
           previousSlot = OtaStateCodec.sanitizeSlotId(state.previousSlot),
+          highestStagedSequence = OtaStateCodec.sanitizeSequence(state.highestStagedSequence),
+          rejectedReleases = OtaStateCodec.sanitizeRejected(state.rejectedReleases),
+          slotReleases = OtaStateCodec.sanitizeSlotReleases(state.slotReleases),
         )
       writeStateLocked(normalized)
       cachedState = normalized
@@ -143,6 +146,50 @@ class BundleStore(
 
   fun clearPendingSlot() {
     setPendingSlot(null)
+  }
+
+  /**
+   * Stages a verified release: the pending pointer, the sequence mark and the release hash go
+   * into one atomic write. Refuses a rolled-back release, a [sequence] that is not higher than
+   * every one staged before, and the slot that is active or previous.
+   *
+   * [manifestSha256Hex] is the SHA-256 of the signed manifest payload. A watchdog rollback
+   * records it from `state.json`, so it never has to read the slot.
+   */
+  fun stagePendingRelease(
+    slotId: String,
+    sequence: Long,
+    manifestSha256Hex: String,
+  ) = lock.withLock {
+    requireValidSlotId(slotId)
+    if (OtaStateCodec.sanitizeSequence(sequence) == null) {
+      throw BundleStoreException.InvalidRelease("Sequence is out of range: $sequence")
+    }
+    if (!OtaStateCodec.isReleaseHash(manifestSha256Hex)) {
+      throw BundleStoreException.InvalidRelease("Manifest hash is not a lowercase SHA-256")
+    }
+    requireCommittedSlot(slotId)
+    val state = reloadLocked()
+    if (manifestSha256Hex in state.rejectedReleases) {
+      throw BundleStoreException.ReleaseRejected(slotId)
+    }
+    val highest = state.highestStagedSequence
+    if (highest != null && sequence <= highest) {
+      throw BundleStoreException.StaleSequence(sequence, highest)
+    }
+    if (slotId == state.activeSlot || slotId == state.previousSlot) {
+      throw BundleStoreException.SlotInUse(slotId)
+    }
+    // Only a slot that can still run needs its hash; this also drops a replaced pending release.
+    val kept = state.slotReleases.filterKeys { it == state.activeSlot || it == state.previousSlot }
+    val next =
+      state.copy(
+        pendingSlot = slotId,
+        highestStagedSequence = sequence,
+        slotReleases = kept + (slotId to manifestSha256Hex),
+      )
+    writeStateLocked(next)
+    cachedState = next
   }
 
   fun setPreviousSlot(slotId: String?) =

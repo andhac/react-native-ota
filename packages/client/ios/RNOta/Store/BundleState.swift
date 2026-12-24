@@ -1,12 +1,18 @@
 import Foundation
 
-/// In-memory representation of `state.json` (schema v1).
+/// In-memory representation of `state.json` (schema v2).
 public struct BundleState: Equatable, Sendable {
   public var schemaVersion: Int
   public var installedBinaryVersion: String?
   public var activeSlot: String?
   public var pendingSlot: String?
   public var previousSlot: String?
+  /// Highest sequence ever staged under this binary; nothing at or below it is staged again.
+  public var highestStagedSequence: Int64?
+  /// Manifest payload SHA-256 of releases the watchdog rolled back; oldest first.
+  public var rejectedReleases: [String]
+  /// Slot id to manifest payload SHA-256, recorded when the slot was staged.
+  public var slotReleases: [String: String]
 
   public static let empty = BundleState(
     schemaVersion: OtaPaths.supportedSchemaVersion,
@@ -21,13 +27,19 @@ public struct BundleState: Equatable, Sendable {
     installedBinaryVersion: String? = nil,
     activeSlot: String? = nil,
     pendingSlot: String? = nil,
-    previousSlot: String? = nil
+    previousSlot: String? = nil,
+    highestStagedSequence: Int64? = nil,
+    rejectedReleases: [String] = [],
+    slotReleases: [String: String] = [:]
   ) {
     self.schemaVersion = schemaVersion
     self.installedBinaryVersion = installedBinaryVersion
     self.activeSlot = activeSlot
     self.pendingSlot = pendingSlot
     self.previousSlot = previousSlot
+    self.highestStagedSequence = highestStagedSequence
+    self.rejectedReleases = rejectedReleases
+    self.slotReleases = slotReleases
   }
 
   public func referencedSlotIds() -> Set<String> {

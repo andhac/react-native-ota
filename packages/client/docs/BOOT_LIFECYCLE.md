@@ -24,7 +24,7 @@ Sources:
 
 ```
 1. store.loadState()                    // recovery: drop dangling references
-2. binary version changed?              // yes → forget all OTA pointers and boot history
+2. binary version changed?              // yes → forget OTA pointers, boot history, release memory
 3. rollback.rollbackIfNeeded()          // left over from an earlier launch
 4. promote pendingSlot → activeSlot     // one atomic state.json replace
 5. resolver.resolve()

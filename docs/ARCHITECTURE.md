@@ -90,7 +90,7 @@ The resolver contract is therefore: **may be called once per process or once per
 ```
 <app-data>/ota/
 ├── state.json            ← THE pointer (schemaVersion, activeSlot, pendingSlot,
-│                            previousSlot, installedBinaryVersion)
+│                            previousSlot, installedBinaryVersion, release memory)
 ├── state.json.tmp        ← write-then-rename staging
 ├── slots/
 │   ├── a1b2c3.../        ← slot named by release id

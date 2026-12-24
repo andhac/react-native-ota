@@ -30,7 +30,7 @@ class BundleStoreTest {
     assertTrue(File(otaDir, OtaPaths.SLOTS_DIR_NAME).isDirectory)
     assertTrue(File(otaDir, OtaPaths.STATE_FILE_NAME).isFile)
     assertTrue(File(otaDir, OtaPaths.BOOT_FILE_NAME).isFile)
-    assertEquals(BundleState.EMPTY.copy(installedBinaryVersion = "1.0.0", schemaVersion = 1), store.loadState())
+    assertEquals(BundleState.EMPTY.copy(installedBinaryVersion = "1.0.0", schemaVersion = 2), store.loadState())
   }
 
   @Test
@@ -62,7 +62,7 @@ class BundleStoreTest {
       """{"schemaVersion":99,"installedBinaryVersion":null,"activeSlot":null,"pendingSlot":null,"previousSlot":null}""",
     )
     val state = store.loadState()
-    assertEquals(1, state.schemaVersion)
+    assertEquals(2, state.schemaVersion)
     assertNull(state.activeSlot)
   }
 
@@ -256,7 +256,7 @@ class BundleStoreTest {
   fun saveState_roundTrip() {
     val state =
       BundleState(
-        schemaVersion = 1,
+        schemaVersion = 2,
         installedBinaryVersion = "2.4.0",
         activeSlot = null,
         pendingSlot = null,
