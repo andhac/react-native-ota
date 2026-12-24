@@ -4,8 +4,8 @@ The device-plane npm library: TypeScript SDK + Android (Kotlin) + iOS (Swift) na
 
 ## Status
 
-Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier and Boot Coordinator.  
-Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, Downloader, Update Manager, JS API.
+Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier, Boot Coordinator and Downloader core.  
+Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, background downloading, Update Manager, JS API.
 
 ## Docs
 
@@ -15,11 +15,12 @@ Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, Downloader,
 - [docs/ROLLBACK_ENGINE.md](docs/ROLLBACK_ENGINE.md)
 - [docs/BUNDLE_VERIFIER.md](docs/BUNDLE_VERIFIER.md)
 - [docs/BOOT_LIFECYCLE.md](docs/BOOT_LIFECYCLE.md)
+- [docs/DOWNLOADER.md](docs/DOWNLOADER.md)
 
 | Platform | Path |
 |---|---|
-| Android | `android/src/main/java/com/rnota/` (`store/`, `resolver/`, `watchdog/`, `rollback/`, `verifier/`, `boot/`) |
-| iOS | `ios/RNOta/` (`Store/`, `Resolver/`, `Watchdog/`, `Rollback/`, `Verifier/`, `Boot/`) |
+| Android | `android/src/main/java/com/rnota/` (`store/`, `resolver/`, `watchdog/`, `rollback/`, `verifier/`, `boot/`, `downloader/`) |
+| iOS | `ios/RNOta/` (`Store/`, `Resolver/`, `Watchdog/`, `Rollback/`, `Verifier/`, `Boot/`, `Downloader/`) |
 | JVM tests | `store-jvm/` (`gradle test`) |
 | Swift tests | `swift test` from this package |
 
