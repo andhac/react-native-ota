@@ -19,6 +19,8 @@ Pod::Spec.new do |s|
   s.public_header_files = "ios/RNOta/**/*.h"
 
   s.dependency "React-Core"
+  # The archive extractor inflates with the system zlib.
+  s.library = "z"
 
   # Bundle Store (M2) implemented under ios/RNOta/Store (MS1 Part 1).
 # New Architecture: host apps on RN 0.82+ enable bridgeless / Fabric by default.
