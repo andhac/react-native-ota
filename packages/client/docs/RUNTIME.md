@@ -84,8 +84,11 @@ which is rejected.
 only the device itself (`localhost`, `127.x.x.x`, `::1`), for redirects too. The platform's own
 cleartext rules (Android network security config, iOS App Transport Security) still apply.
 
-The binary version is the version name **and build number** (`1.4.0+27`). A store update that
-changes neither is not detected.
+The binary version is the version name **and build number** (`1.4.0+27`). The store keeps it
+together with `runtimeVersion`, as `<bytes of binary version>:<binary version>/<runtimeVersion>`
+(`8:1.4.0+27/1.0.0`), and drops every downloaded release when that text changes. A slot is bound to
+its runtime version, and internal and CI builds often reuse a build number. A new binary with the
+same three values is not detected.
 
 ## Failures
 

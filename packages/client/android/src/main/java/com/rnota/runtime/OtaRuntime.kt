@@ -67,12 +67,26 @@ internal class OtaRuntime private constructor(
         }
         require(app.binaryVersion.isNotBlank()) { "the binary version is unknown" }
         val config = OtaSettings.parse(app.settings, app.isDebugBuild)
-        val store = BundleStore(BundleStoreConfig(app.otaDirectory, installedBinaryVersion = app.binaryVersion))
+        val store = BundleStore(
+            BundleStoreConfig(
+              app.otaDirectory,
+              installedBinaryVersion = storedVersion(app.binaryVersion, config.runtimeVersion),
+            ),
+          )
         // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
         guarded(log, "store") { store.initialize() }
         val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
         OtaRuntime(config, BootCoordinator(store, watchdog), app.isDebugBuild, log)
       }
+
+    /**
+     * What the store remembers of the binary. A slot is bound to its runtime version, so either part
+     * changing drops the slots. Both are free text; the length keeps them apart.
+     */
+    fun storedVersion(
+      binaryVersion: String,
+      runtimeVersion: String,
+    ): String = "${binaryVersion.toByteArray(Charsets.UTF_8).size}:$binaryVersion/$runtimeVersion"
 
     private inline fun <T> guarded(
       log: (String) -> Unit,
