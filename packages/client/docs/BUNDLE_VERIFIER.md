@@ -205,6 +205,8 @@ round-trip numbers through `Number`.
 Golden vectors in `packages/protocol/fixtures/canonical-json/` (valid input with expected bytes,
 and inputs that must be rejected) and a signed slot in `packages/protocol/fixtures/signed-slot/`
 are run by both the Android and the Swift tests. Publisher tooling must run them too.
+The slot is signed with a published RFC 8032 test key, which no app may trust. After editing its
+manifest, run `node packages/protocol/fixtures/sign-slot.mjs`.
 
 On-disk `manifest.json` may be pretty-printed; verification uses the canonical payload only.
 
