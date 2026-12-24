@@ -12,6 +12,8 @@ react {
     reactNativeDir = file("../../../node_modules/react-native")
     codegenDir = file("../../../node_modules/@react-native/codegen")
     cliFile = file("../../../node_modules/react-native/cli.js")
+    // The plugin only looks under `root` for the compiler; here it is hoisted too.
+    hermesCommand = "$rootDir/../../node_modules/hermes-compiler/hermesc/%OS-BIN%/hermesc"
 
     /* Folders */
     //   The root of your project, i.e. where "package.json" lives. Default is '../..'
