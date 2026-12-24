@@ -38,10 +38,9 @@ JavaScript can itself be an OTA bundle, so it must not choose what is trusted.
 
 1. Create one installer for the process's `BootCoordinator`. It uses the coordinator's Bundle Store.
 2. Call `install(offer, cancellation, onProgress)` off the main thread. It blocks and never throws.
-3. Retreat through the coordinator's `rollbackToEmbedded()` / `rollbackToPrevious()`, not the
-   Rollback Engine.
-4. Do not move slot pointers any other way while the app runs.
-5. Put the OTA directory where backups do not reach it (see [Storage and backup](#storage-and-backup)).
+3. Retreat through the coordinator's `rollbackToEmbedded()` / `rollbackToPrevious()`. The Rollback
+   Engine and the Bundle Store's pointer writers are internal.
+4. Put the OTA directory where backups do not reach it (see [Storage and backup](#storage-and-backup)).
 
 ---
 
@@ -67,7 +66,8 @@ cancelled and that no rollback is due.
 ### Early refusals (step 3), in this order
 
 1. The release is already active or pending: success, nothing to do. This comes first, because its
-   sequence is not higher than the mark.
+   sequence is not higher than the mark. `ALREADY_ACTIVE` says nothing about a different release
+   that is still pending: that one will replace the active release at the next launch.
 2. It was rolled back on this binary.
 3. Its sequence is not higher than every one staged before, or is below `minimumSequence`.
 4. Its id names the active, pending or previous slot, or one launched in this process.
@@ -179,4 +179,3 @@ bring them.
 - Kills are tested by copying the OTA directory at each step, not by ending a process.
 - Nothing has run on an Android device or emulator, or on an iOS device.
 - Installs in two processes sharing one OTA directory are not supported.
-- `BundleStore.saveState` and `setActiveSlot` are public and take neither lock.

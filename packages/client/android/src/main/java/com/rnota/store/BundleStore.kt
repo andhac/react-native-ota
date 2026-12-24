@@ -54,7 +54,7 @@ class BundleStore(
     }
 
   /** Atomically persists [state] (write temp → fsync → rename). */
-  fun saveState(state: BundleState) =
+  internal fun saveState(state: BundleState) =
     lock.withLock {
       ensureLayout()
       val normalized =
@@ -90,7 +90,7 @@ class BundleStore(
       slotInfoLocked(slotId)
     }
 
-  fun deleteSlot(slotId: String) =
+  internal fun deleteSlot(slotId: String) =
     lock.withLock {
       requireValidSlotId(slotId)
       if (slotId in reloadLocked().referencedSlotIds()) {
@@ -127,7 +127,7 @@ class BundleStore(
    * Explicitly marks [slotId] as active. Requires a **committed** slot (`bundle.hbc` present).
    * Pass null to clear (embedded fallback). Does not auto-promote pending.
    */
-  fun setActiveSlot(slotId: String?) =
+  internal fun setActiveSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -153,7 +153,7 @@ class BundleStore(
       cachedState = next
     }
 
-  fun clearPendingSlot() {
+  internal fun clearPendingSlot() {
     setPendingSlot(null)
   }
 
@@ -165,7 +165,7 @@ class BundleStore(
    * [manifestSha256Hex] is the SHA-256 of the signed manifest payload. A watchdog rollback
    * records it from `state.json`, so it never has to read the slot.
    */
-  fun stagePendingRelease(
+  internal fun stagePendingRelease(
     slotId: String,
     sequence: Long,
     manifestSha256Hex: String,
@@ -201,7 +201,7 @@ class BundleStore(
     cachedState = next
   }
 
-  fun setPreviousSlot(slotId: String?) =
+  internal fun setPreviousSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -216,7 +216,7 @@ class BundleStore(
    * Deletes slot directories not referenced by active / pending / previous.
    * Retention policy: active + previous + at most one pending (ARCHITECTURE.md M2).
    */
-  fun garbageCollect(): List<String> =
+  internal fun garbageCollect(): List<String> =
     lock.withLock {
       val keep = reloadLocked().referencedSlotIds()
       val deleted = mutableListOf<String>()

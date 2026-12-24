@@ -7,17 +7,17 @@ import Foundation
 ///
 /// A release the watchdog condemned is added to the rejected list in the same `state.json` write
 /// that moves the pointers. An explicit retreat rejects nothing.
-public final class RollbackEngine: @unchecked Sendable {
+final class RollbackEngine: @unchecked Sendable {
   private let store: BundleStore
   private let watchdog: BootWatchdog
   private let lock = NSRecursiveLock()
 
-  public init(store: BundleStore, watchdog: BootWatchdog) {
+  init(store: BundleStore, watchdog: BootWatchdog) {
     self.store = store
     self.watchdog = watchdog
   }
 
-  public func currentRollbackDecision() throws -> RollbackDecision {
+  func currentRollbackDecision() throws -> RollbackDecision {
     try withLock {
       guard try watchdog.requiresRollback() else { return .noAction }
       let state = try store.readStateStrict()
@@ -26,7 +26,7 @@ public final class RollbackEngine: @unchecked Sendable {
     }
   }
 
-  public func canRollback() throws -> Bool {
+  func canRollback() throws -> Bool {
     try withLock {
       let state = try store.readStateStrict()
       return usablePrevious(state) != nil || state.activeSlot != nil || state.pendingSlot != nil
@@ -34,7 +34,7 @@ public final class RollbackEngine: @unchecked Sendable {
   }
 
   @discardableResult
-  public func rollbackIfNeeded() throws -> RollbackResult {
+  func rollbackIfNeeded() throws -> RollbackResult {
     try withLock {
       let state = try store.readStateStrict()
       guard try watchdog.requiresRollback() else {
@@ -48,7 +48,7 @@ public final class RollbackEngine: @unchecked Sendable {
   }
 
   @discardableResult
-  public func rollbackToPrevious() throws -> RollbackResult {
+  func rollbackToPrevious() throws -> RollbackResult {
     try withLock {
       let state = try store.readStateStrict()
       let plan = try interruptedTransition(state) ?? decideTarget(state)
@@ -65,7 +65,7 @@ public final class RollbackEngine: @unchecked Sendable {
   }
 
   @discardableResult
-  public func rollbackToEmbedded() throws -> RollbackResult {
+  func rollbackToEmbedded() throws -> RollbackResult {
     try withLock {
       try applyDecision(
         plan: TargetPlan(

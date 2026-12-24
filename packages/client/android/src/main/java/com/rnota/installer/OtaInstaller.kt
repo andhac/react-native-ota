@@ -131,6 +131,8 @@ class OtaInstaller internal constructor(
       listOfNotNull(state.activeSlot, state.pendingSlot).forEach { downloader?.discard(it) }
     } catch (_: Exception) {
       // The next cleanup tries again.
+    } catch (_: LinkageError) {
+      // A class or method this Android version does not have. It must not end the thread's process.
     } finally {
       gate.files.unlock()
     }

@@ -92,7 +92,7 @@ nor `boot.json`. A lenient read would look like "already at the embedded bundle"
 would reset the watchdog while the bad slot is still active. A missing or corrupt file still counts
 as empty.
 
-## Public API
+## API
 
 | Method | Behavior |
 |---|---|
@@ -102,8 +102,8 @@ as empty.
 | `rollbackToPrevious()` | Explicit previous (or embedded if unusable) |
 | `rollbackToEmbedded()` | Explicit clear to embedded |
 
-In a running app call the Boot Coordinator's methods of the same names. The engine takes no lock
-and does not cancel a running install.
+The engine is internal: it takes no lock and does not cancel a running install. Apps call the Boot
+Coordinator's methods of the same names.
 
 ---
 

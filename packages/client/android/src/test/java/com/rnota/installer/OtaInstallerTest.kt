@@ -526,6 +526,25 @@ class OtaInstallerTest {
   }
 
   @Test
+  fun startUpCleanup_survivesAMissingPlatformClass() {
+    var calls = 0
+    val missing =
+      object : FileIo by FileIo.DEFAULT {
+        override fun listNames(dir: File): List<String> {
+          calls++
+          throw NoSuchMethodError("not on this Android version")
+        }
+      }
+    val installer = World(missing).installer()
+
+    installer.cleanUp()
+    // Another thread, because the install lock would let this one in again.
+    thread { installer.cleanUp() }.join()
+
+    assertEquals("the install lock was released", 2, calls)
+  }
+
+  @Test
   fun startUpCleanup_leavesARunningInstallAlone() {
     val release = release("rel-a", 1)
     serve(release)

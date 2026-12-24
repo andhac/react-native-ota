@@ -55,7 +55,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func saveState(_ state: BundleState) throws {
+  func saveState(_ state: BundleState) throws {
     try withLock {
       try ensureLayout()
       var normalized = state
@@ -92,7 +92,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func deleteSlot(_ slotId: String) throws {
+  func deleteSlot(_ slotId: String) throws {
     try withLock {
       try requireValidSlotId(slotId)
       if try reloadLocked().referencedSlotIds().contains(slotId) {
@@ -129,7 +129,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func setActiveSlot(_ slotId: String?) throws {
+  func setActiveSlot(_ slotId: String?) throws {
     try withLock {
       if let slotId {
         try requireValidSlotId(slotId)
@@ -158,7 +158,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func clearPendingSlot() throws {
+  func clearPendingSlot() throws {
     try setPendingSlot(nil)
   }
 
@@ -168,7 +168,7 @@ public final class BundleStore: @unchecked Sendable {
   ///
   /// `manifestSha256Hex` is the SHA-256 of the signed manifest payload. A watchdog rollback
   /// records it from `state.json`, so it never has to read the slot.
-  public func stagePendingRelease(_ slotId: String, sequence: Int64, manifestSha256Hex: String) throws {
+  func stagePendingRelease(_ slotId: String, sequence: Int64, manifestSha256Hex: String) throws {
     try withLock {
       try requireValidSlotId(slotId)
       guard OtaStateCodec.sanitizeSequence(sequence) != nil else {
@@ -198,7 +198,7 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
-  public func setPreviousSlot(_ slotId: String?) throws {
+  func setPreviousSlot(_ slotId: String?) throws {
     try withLock {
       if let slotId {
         try requireValidSlotId(slotId)
@@ -212,7 +212,7 @@ public final class BundleStore: @unchecked Sendable {
   }
 
   @discardableResult
-  public func garbageCollect() throws -> [String] {
+  func garbageCollect() throws -> [String] {
     try withLock {
       let keep = try reloadLocked().referencedSlotIds()
       var deleted: [String] = []

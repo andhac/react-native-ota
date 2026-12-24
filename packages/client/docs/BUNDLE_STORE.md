@@ -89,8 +89,13 @@ It writes the pending pointer, the sequence mark and the release hash in one rep
 | The slot is the active or previous one | `SlotInUse` |
 | `sequence` or the hash is malformed | `InvalidRelease` |
 
-`setPendingSlot` moves only the pointer: it checks and records nothing, so it is internal. A release that was staged and then dropped by a retreat before it ran cannot be staged
-again; it has to be published with a higher sequence.
+`setPendingSlot` moves only the pointer: it checks and records nothing. A release that was staged
+and then dropped by a retreat before it ran cannot be staged again; it has to be published with a
+higher sequence.
+
+Every method that writes a pointer or the state (`saveState`, `setActiveSlot`, `setPendingSlot`,
+`setPreviousSlot`, `clearPendingSlot`, `stagePendingRelease`, `deleteSlot`, `garbageCollect`) is
+internal to the library. Apps change pointers through the Boot Coordinator and the Installer.
 
 Invariant after recovery: every non-null pointer references a committed slot, or the pointer is cleared (embedded bundle remains the ultimate fallback once M1 exists).
 
