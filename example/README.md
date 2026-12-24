@@ -5,7 +5,8 @@ A bare React Native 0.89.1 app that wires `react-native-ota` as
 
 **Android:** the release build (arm64) has run on a phone with Android 17: it shows v1 and its
 picture. **iOS:** the release build (arm64) has run on an iPhone 17 simulator with iOS 26.5, not on
-an iPhone. No update has been tried, as there is no server yet.
+an iPhone. On both, one update has been published, installed and started from the local server
+below. Rollbacks and the failure cases have not been run in the app.
 
 Use **release builds**. A debug build never launches a downloaded bundle.
 
@@ -57,26 +58,74 @@ The app is `build/dd/Build/Products/Release-iphonesimulator/RNOtaExample.app`. I
 ## OTA public key
 
 The app builds without a key; OTA is then off and the reason is logged under `RNOta`.
-
-Put the public key (64 hex digits, comma separated for more than one) in
+`ota:keys` (below) puts one in place. To use another key instead, put the public key (64 hex digits, comma separated for more than one) in
 `example/.dev-keys/public-key.hex`, which git ignores, and rebuild. It can also be passed to one
 build: `-PrnotaPublicKeys=…` for Gradle, `RNOTA_PUBLIC_KEYS=…` for `xcodebuild`.
 
 The private half never belongs in this repository. Never use the RFC 8032 test key from
 `packages/protocol/fixtures`.
 
-## Server address
+## Publish an update
 
-The app asks `http://127.0.0.1:8787` (`src/otaConfig.ts`). The server is not written yet.
+All from the repository root, after `npm ci && npm run build`:
 
-Plain HTTP is allowed to `localhost` and `127.0.0.1` only (debug Android builds allow any host, for
-Metro). On Android forward the port from the device to this machine:
+```bash
+npm run ota:keys -w react-native-ota-example
+```
+
+That makes the signing key, once: build and install the app after it (above). `-- --force` replaces
+the key, and the app then has to be rebuilt. Publish a new version for `android`, `ios` or `all`,
+and serve it:
+
+```bash
+npm run ota:publish -w react-native-ota-example -- all
+```
+
+```bash
+npm run ota:serve -w react-native-ota-example
+```
+
+The server listens on `127.0.0.1:8787`, which is what the app asks (`src/otaConfig.ts`), and logs
+each request. On Android forward the port from the phone to this machine; the iOS simulator needs
+nothing, and a physical iPhone would need an HTTPS server.
 
 ```bash
 adb reverse tcp:8787 tcp:8787
 ```
 
-The iOS simulator reaches this machine directly. A physical iPhone needs an HTTPS server.
+In the app press **Check**, then **Install**, close the app completely and open it again. It shows
+the new label (v2, v3, …) and that version's striped picture.
+
+Each version is a release build of this app with another label and picture, which
+`server/publish.mjs` generates: no tracked file changes. Releases are kept in `releases/`, which
+git ignores, per platform and runtime version. Their sequence keeps rising after that folder is
+deleted.
+
+Plain HTTP is allowed to `localhost` and `127.0.0.1` only (debug Android builds allow any host, for
+Metro).
+
+## Test switches
+
+The server reads what to offer on every request, so it need not be restarted. Each `ota:offer`
+replaces the one before it.
+
+| To try                                           | Command, after `npm run … -w react-native-ota-example --`          |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| The newest release (the start)                   | `ota:offer -- latest`                                              |
+| No update                                        | `ota:offer -- none`                                                |
+| An older release                                 | `ota:offer -- <release id>`                                        |
+| A rollback answer                                | `ota:offer -- rollback <release id>`                               |
+| A bad signature                                  | `ota:offer -- latest --bad-signature`                              |
+| A slow download, to cancel or to stop the server | `ota:offer -- latest --bytes-per-second 20000`                     |
+| A release that throws at start                   | `ota:publish -- ios --throws`                                      |
+| A release for another runtime version            | `ota:publish -- ios --runtime 2.0.0`, then `ota:offer -- <its id>` |
+| What there is, and what is offered               | `ota:offer -- list`                                                |
+
+In full, for example:
+
+```bash
+npm run ota:offer -w react-native-ota-example -- latest --bytes-per-second 20000
+```
 
 ## Signing
 

@@ -11,7 +11,9 @@ export default tseslint.config(
       '**/coverage/**',
       '**/node_modules/**',
       '.rn-src/**',
-      'example/**',
+      // Of the example app only its update server, which is plain Node.
+      'example/*',
+      '!example/server',
       'e2e/**',
     ],
   },

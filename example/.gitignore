@@ -76,3 +76,6 @@ yarn-error.log
 
 # Locally generated OTA development keys
 .dev-keys/
+
+# Releases published by server/publish.mjs, and what the server offers
+/releases/

@@ -3,8 +3,9 @@
 > The host app's way in: reads the native configuration, owns the one Bundle Store, Watchdog, Boot
 > Coordinator and Installer of the process, and answers which bundle to load.\
 > JavaScript reaches it through the `RNOta` TurboModule (see [JS_API.md](JS_API.md)).
-> **Only partly tried** (see Known limits): no update has run on a device or simulator, and nothing
-> has run on an iPhone, so do not ship it before the device checks.
+> **Only partly tried** (see Known limits): one update has run on an Android phone and on the iOS
+> simulator, no rollback of an update, and nothing on an iPhone, so do not ship it before the device
+> checks.
 
 Sources:
 
@@ -109,7 +110,8 @@ the whole configuration.
 
 - **To settle before production:** a background start that creates the React host but never calls
   `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
-- No update has been installed, launched or rolled back on a device or emulator.
+- One update has been installed, started and confirmed, on an Android phone and on the iOS
+  simulator. No installed update has been rolled back on either.
   - Android: the [example app](../../../example) builds in release (React Native 0.89.1, Android
     Gradle plugin 9.2.1, arm64) and starts on one phone with Android 17. Without a key OTA is off and
     says why; with one, `getCurrentRelease` and `notifyAppReady` answer, also with minification on.
