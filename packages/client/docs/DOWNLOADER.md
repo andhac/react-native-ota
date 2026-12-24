@@ -55,6 +55,8 @@ The URL may differ between calls, because signed URLs expire.
 
 | Condition | Reason | Retried |
 |---|---|---|
+| `expectedSize` above `maxPackageSize` (default 200 MiB), before any request | `TOO_LARGE` | no |
+| Not enough free space before a request (the partial is kept) | `DISK_FULL` | no |
 | Declared length above what is missing, or more bytes than expected while streaming | `TOO_LARGE` | no |
 | Declared length below what is missing | `SIZE_MISMATCH` | no |
 | `text/*`, JSON or XML content type (checked before writing) | `UNEXPECTED_CONTENT_TYPE` | no |
@@ -62,12 +64,19 @@ The URL may differ between calls, because signed URLs expire.
 | 408, 429, 500, 502, 503, 504 | `HTTP_STATUS` | yes |
 | Other status, more than 5 redirects | `HTTP_STATUS` | no |
 | `http://` URL or redirect | `INSECURE_URL` | no |
-| Disk full (the partial is removed) | `DISK_FULL` | no |
+| Disk full while writing (the partial is removed) | `DISK_FULL` | no |
 
 Retries wait 1 s, doubling to at most 30 s, for 5 attempts per call. The partial survives a failed
 or cancelled call, so the next call continues it. There is no jitter, and `Retry-After` is ignored.
 
 HTTPS is required. `allowInsecureHttp` exists for local development and tests.
+
+## Size and space limits
+
+Before each request, the bytes still to be written plus `freeSpaceReserve` (default 50 MiB) must be
+free on the volume. If free space cannot be determined, the download goes ahead. The lookup is
+`freeSpace` in the config. These limits cover the download only: **extraction needs its own space
+check.** Policy (M7) may set stricter limits.
 
 ## Platform differences
 
@@ -82,5 +91,7 @@ HTTPS is required. `allowInsecureHttp` exists for local development and tests.
 
 - `WorkManager` worker and background `URLSession` (downloads stop when the app does)
 - Wi-Fi-only option
-- Free-space check, and an upper limit on `expectedSize`
-- Extraction into `slots/`
+- Extraction into `slots/`, with its own free-space check
+- iOS: exclude `<ota>` from iCloud backup
+- iOS: a privacy manifest (`PrivacyInfo.xcprivacy`) declaring the disk space API used by the
+  free-space check, which App Store review requires

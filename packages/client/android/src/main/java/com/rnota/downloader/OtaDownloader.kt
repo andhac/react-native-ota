@@ -106,8 +106,10 @@ class OtaDownloader(
           onProgress?.invoke(request.expectedSize, request.expectedSize)
           return DownloadResult(DownloadFailureReason.NONE, it, attempts)
         }
+        val resume = onDisk(request.id) { usableResume(request) }
+        requireSpace(request, resume)
         attempts++
-        attempt(request, cancellation, onProgress)
+        attempt(request, resume, cancellation, onProgress)
       } catch (failure: Failure) {
         if (!failure.retryable || attempts >= config.maxAttempts) {
           return DownloadResult(failure.reason, null, attempts, failure.httpStatus)
@@ -147,13 +149,33 @@ class OtaDownloader(
       }
     }
 
+  /**
+   * Fails before a request when what is left to write would not fit. The partial is kept, so the
+   * download resumes once space has been freed.
+   */
+  private fun requireSpace(
+    request: DownloadRequest,
+    resume: Resume?,
+  ) {
+    val free =
+      try {
+        config.freeSpace(directory(request.id))
+      } catch (_: Exception) {
+        null
+      } ?: return
+    val remaining = request.expectedSize - (resume?.offset ?: 0L)
+    if (free - config.freeSpaceReserve < remaining) {
+      throw Failure(DownloadFailureReason.DISK_FULL)
+    }
+  }
+
   /** One request, following redirects. Returns once the package is complete. */
   private fun attempt(
     request: DownloadRequest,
+    resume: Resume?,
     cancellation: DownloadCancellation,
     onProgress: ((Long, Long) -> Unit)?,
   ) {
-    val resume = onDisk(request.id) { usableResume(request) }
     var url = URL(request.url)
     var redirects = 0
     while (true) {
@@ -410,6 +432,9 @@ class OtaDownloader(
   private fun invalidReason(request: DownloadRequest): DownloadFailureReason? {
     if (!OtaStateCodec.isValidSlotId(request.id) || request.expectedSize <= 0) {
       return DownloadFailureReason.INVALID_REQUEST
+    }
+    if (request.expectedSize > config.maxPackageSize) {
+      return DownloadFailureReason.TOO_LARGE
     }
     return try {
       urlProblem(URL(request.url))

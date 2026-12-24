@@ -412,6 +412,78 @@ class OtaDownloaderTest {
     assertEquals(1, result.attempts)
   }
 
+  @Test
+  fun expectedSizeAboveTheMaximum_isRejectedWithoutARequest() {
+    server.respond(serve(content))
+    val limited = OtaDownloader(config().copy(maxPackageSize = content.size - 1L))
+
+    val result = limited.download(request())
+
+    assertFailure(DownloadFailureReason.TOO_LARGE, result)
+    assertEquals(0, result.attempts)
+    assertTrue(server.requests.isEmpty())
+    assertFalse(File(otaDir, "downloads").exists())
+    assertComplete(content, OtaDownloader(config().copy(maxPackageSize = content.size.toLong())).download(request()))
+  }
+
+  @Test
+  fun defaultMaximum_is200Megabytes() {
+    server.respond(serve(content))
+    val tooBig = request().copy(expectedSize = 200L * 1024 * 1024 + 1)
+    assertFailure(DownloadFailureReason.TOO_LARGE, downloader().download(tooBig))
+    assertTrue(server.requests.isEmpty())
+  }
+
+  @Test
+  fun notEnoughFreeSpace_failsBeforeTheRequestAndKeepsThePartial() {
+    server.respond(serve(content, sendBytes = HALF))
+    downloader(maxAttempts = 1).download(request())
+    val kept = part().length()
+    val needed = content.size - kept + 1_000
+    server.respond(serve(content))
+    val tight = OtaDownloader(config().copy(freeSpaceReserve = 1_000, freeSpace = { needed - 1 }))
+
+    val result = tight.download(request())
+
+    assertFailure(DownloadFailureReason.DISK_FULL, result)
+    assertEquals(0, result.attempts)
+    assertTrue(server.requests.isEmpty())
+    assertEquals(kept, part().length())
+    val enough = OtaDownloader(config().copy(freeSpaceReserve = 1_000, freeSpace = { needed }))
+    assertComplete(content, enough.download(request()))
+    assertEquals("bytes=$kept-", server.requests.single().headers["range"])
+  }
+
+  @Test
+  fun freeSpace_isCheckedAgainBeforeARetry() {
+    server.respond(serve(content, sendBytes = HALF))
+    val answers = ArrayDeque(listOf(Long.MAX_VALUE, 0L))
+    val downloader = OtaDownloader(config().copy(freeSpace = { answers.removeFirst() }))
+
+    val result = downloader.download(request())
+
+    assertFailure(DownloadFailureReason.DISK_FULL, result)
+    assertEquals(1, result.attempts)
+    assertEquals(1, server.requests.size)
+    assertTrue(part().length() > 0)
+  }
+
+  @Test
+  fun unknownFreeSpace_doesNotBlockTheDownload() {
+    server.respond(serve(content))
+    val unknown = OtaDownloader(config().copy(freeSpace = { null }))
+    assertComplete(content, unknown.download(request()))
+    downloader().discard(ID)
+    val failing = OtaDownloader(config().copy(freeSpace = { throw SecurityException("no access") }))
+    assertComplete(content, failing.download(request()))
+  }
+
+  @Test
+  fun defaultFreeSpaceLookup_answersForADirectoryThatDoesNotExistYet() {
+    val lookup = DownloadConfig(otaDirectory = otaDir).freeSpace
+    assertTrue(lookup(File(otaDir, "downloads/$ID"))!! > 0)
+  }
+
   private fun config(
     maxAttempts: Int = 5,
     idleTimeoutMillis: Int = 5_000,

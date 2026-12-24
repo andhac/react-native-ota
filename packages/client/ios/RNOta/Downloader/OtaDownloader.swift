@@ -86,8 +86,10 @@ public final class OtaDownloader: @unchecked Sendable {
           onProgress?(request.expectedSize, request.expectedSize)
           return DownloadResult(reason: .none, file: file, attempts: attempts)
         }
+        let resume = try onDisk(request.id) { try usableResume(request) }
+        try requireSpace(request, resume)
         attempts += 1
-        try attempt(request, cancellation: cancellation, onProgress: onProgress)
+        try attempt(request, resume: resume, cancellation: cancellation, onProgress: onProgress)
       } catch let failure as Failure {
         if !failure.retryable || attempts >= config.maxAttempts {
           return DownloadResult(reason: failure.reason, attempts: attempts, httpStatus: failure.httpStatus)
@@ -112,13 +114,23 @@ public final class OtaDownloader: @unchecked Sendable {
     }
   }
 
+  /// Fails before a request when what is left to write would not fit. The partial is kept, so the
+  /// download resumes once space has been freed.
+  private func requireSpace(_ request: DownloadRequest, _ resume: Resume?) throws {
+    guard let free = config.freeSpace(directory(request.id)) else { return }
+    let remaining = request.expectedSize - (resume?.offset ?? 0)
+    if free - config.freeSpaceReserve < remaining {
+      throw Failure(.diskFull)
+    }
+  }
+
   /// One request. Returns once the package is complete.
   private func attempt(
     _ request: DownloadRequest,
+    resume: Resume?,
     cancellation: DownloadCancellation,
     onProgress: ((Int64, Int64) -> Void)?
   ) throws {
-    let resume = try onDisk(request.id) { try usableResume(request) }
     guard let url = URL(string: request.url) else { throw Failure(.invalidRequest) }
 
     var urlRequest = URLRequest(url: url)
@@ -312,6 +324,7 @@ public final class OtaDownloader: @unchecked Sendable {
     guard OtaStateCodec.isValidSlotId(request.id), request.expectedSize > 0,
           let url = URL(string: request.url)
     else { return .invalidRequest }
+    if request.expectedSize > config.maxPackageSize { return .tooLarge }
     return urlProblem(url)
   }
 

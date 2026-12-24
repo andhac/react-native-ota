@@ -25,6 +25,13 @@ public struct DownloadConfig: Sendable {
   public var idleTimeoutMillis: Int
   /// Permits `http://`. For local development and tests only.
   public var allowInsecureHttp: Bool
+  /// Largest ``DownloadRequest/expectedSize`` accepted.
+  public var maxPackageSize: Int64
+  /// Bytes that must stay free beyond what a request still has to write.
+  public var freeSpaceReserve: Int64
+  /// Usable bytes on the volume holding a directory, which may not exist yet. Nil when unknown, in
+  /// which case the download goes ahead.
+  public var freeSpace: @Sendable (URL) -> Int64?
   public var fileIo: FileIo
   /// Waits between attempts; returns early when cancelled.
   public var pause: @Sendable (Int, DownloadCancellation) -> Void
@@ -36,6 +43,9 @@ public struct DownloadConfig: Sendable {
     maxBackoffMillis: Int = 30_000,
     idleTimeoutMillis: Int = 30_000,
     allowInsecureHttp: Bool = false,
+    maxPackageSize: Int64 = 200 * 1024 * 1024,
+    freeSpaceReserve: Int64 = 50 * 1024 * 1024,
+    freeSpace: @escaping @Sendable (URL) -> Int64? = { DownloadConfig.usableBytes(at: $0) },
     fileIo: FileIo = RealFileIo(),
     pause: @escaping @Sendable (Int, DownloadCancellation) -> Void = { millis, cancellation in
       cancellation.wait(milliseconds: millis)
@@ -44,14 +54,33 @@ public struct DownloadConfig: Sendable {
     precondition(maxAttempts >= 1, "maxAttempts must be >= 1")
     precondition(initialBackoffMillis >= 0 && maxBackoffMillis >= initialBackoffMillis, "invalid backoff")
     precondition(idleTimeoutMillis > 0, "timeouts must be positive")
+    precondition(maxPackageSize > 0 && freeSpaceReserve >= 0, "invalid size limits")
     self.otaDirectory = otaDirectory
     self.maxAttempts = maxAttempts
     self.initialBackoffMillis = initialBackoffMillis
     self.maxBackoffMillis = maxBackoffMillis
     self.idleTimeoutMillis = idleTimeoutMillis
     self.allowInsecureHttp = allowInsecureHttp
+    self.maxPackageSize = maxPackageSize
+    self.freeSpaceReserve = freeSpaceReserve
+    self.freeSpace = freeSpace
     self.fileIo = fileIo
     self.pause = pause
+  }
+
+  /// Counts space the system would purge to make room, where the volume reports it.
+  public static func usableBytes(at directory: URL) -> Int64? {
+    var existing = directory.standardizedFileURL
+    while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
+      existing.deleteLastPathComponent()
+    }
+    let values = try? existing.resourceValues(forKeys: [
+      .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+    ])
+    if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 {
+      return important
+    }
+    return values?.volumeAvailableCapacity.map(Int64.init)
   }
 }
 
@@ -69,7 +98,7 @@ public enum DownloadFailureReason: String, Sendable, Equatable {
   case unexpectedContentType
   /// The server's length or range does not match ``DownloadRequest/expectedSize``.
   case sizeMismatch
-  /// More bytes than ``DownloadRequest/expectedSize``.
+  /// More bytes than ``DownloadRequest/expectedSize``, or that size is above the maximum.
   case tooLarge
   case diskFull
   case ioFailure

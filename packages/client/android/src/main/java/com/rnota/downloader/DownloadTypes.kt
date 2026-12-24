@@ -20,6 +20,10 @@ data class DownloadRequest(
  * @property maxAttempts Requests made by one [OtaDownloader.download] call before it gives up.
  * @property idleTimeoutMillis Longest wait for the next bytes before the attempt is abandoned.
  * @property allowInsecureHttp Permits `http://`. For local development and tests only.
+ * @property maxPackageSize Largest [DownloadRequest.expectedSize] accepted.
+ * @property freeSpaceReserve Bytes that must stay free beyond what a request still has to write.
+ * @property freeSpace Usable bytes on the volume holding a directory, which may not exist yet.
+ *   Null when unknown, in which case the download goes ahead.
  * @property pause Waits between attempts; returns early when cancelled.
  */
 data class DownloadConfig(
@@ -30,6 +34,9 @@ data class DownloadConfig(
   val connectTimeoutMillis: Int = 15_000,
   val idleTimeoutMillis: Int = 30_000,
   val allowInsecureHttp: Boolean = false,
+  val maxPackageSize: Long = 200L * 1024 * 1024,
+  val freeSpaceReserve: Long = 50L * 1024 * 1024,
+  val freeSpace: (File) -> Long? = ::usableBytes,
   val fileIo: FileIo = FileIo.DEFAULT,
   val pause: (Long, DownloadCancellation) -> Unit = { millis, cancellation -> cancellation.await(millis) },
 ) {
@@ -38,7 +45,14 @@ data class DownloadConfig(
     require(initialBackoffMillis >= 0 && maxBackoffMillis >= initialBackoffMillis) { "invalid backoff" }
     // Zero would mean "wait forever" to the HTTP stack.
     require(connectTimeoutMillis > 0 && idleTimeoutMillis > 0) { "timeouts must be positive" }
+    require(maxPackageSize > 0 && freeSpaceReserve >= 0) { "invalid size limits" }
   }
+}
+
+private fun usableBytes(directory: File): Long? {
+  val existing = generateSequence(directory) { it.parentFile }.firstOrNull { it.exists() } ?: return null
+  // Both getters answer 0 on error; a zero total tells that apart from a full disk.
+  return if (existing.totalSpace > 0) existing.usableSpace else null
 }
 
 enum class DownloadFailureReason {
@@ -55,7 +69,7 @@ enum class DownloadFailureReason {
   UNEXPECTED_CONTENT_TYPE,
   /** The server's length or range does not match [DownloadRequest.expectedSize]. */
   SIZE_MISMATCH,
-  /** More bytes than [DownloadRequest.expectedSize]. */
+  /** More bytes than [DownloadRequest.expectedSize], or that size is above the maximum. */
   TOO_LARGE,
   DISK_FULL,
   IO_FAILURE,

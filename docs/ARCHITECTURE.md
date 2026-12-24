@@ -123,7 +123,7 @@ The resolver contract is therefore: **may be called once per process or once per
 ### M4 — Downloader
 
 - **Purpose:** move bytes from CDN to disk reliably, including when the app is backgrounded.
-- **Responsibilities:** resumable downloads (HTTP Range); background transfer via `WorkManager` (Android) / `URLSession` background configuration (iOS) — this is *why the module is native*, JS timers die with the app; write into the quarantine dir `downloads/<release-id>/`, outside `slots/`, so slot GC cannot remove a resumable download and `slots/` never holds unverified bytes; enforce `Content-Length` vs manifest `packageSize` (reject oversize early — zip-bomb guard); Wi-Fi-only option; exponential backoff.
+- **Responsibilities:** resumable downloads (HTTP Range); background transfer via `WorkManager` (Android) / `URLSession` background configuration (iOS) — this is *why the module is native*, JS timers die with the app; write into the quarantine dir `downloads/<release-id>/`, outside `slots/`, so slot GC cannot remove a resumable download and `slots/` never holds unverified bytes; enforce `Content-Length` vs manifest `packageSize` (reject oversize early — zip-bomb guard); refuse a `packageSize` above the configured maximum, and check free space before each request; Wi-Fi-only option; exponential backoff.
 - **Inputs:** download descriptor from M3 (URL, expected size, expected hash, slot id); connectivity events.
 - **Outputs:** completed package in quarantine + download metrics; progress events.
 - **Dependencies:** M2 (destination), platform networking. *Does not verify — that's M5's job; downloader treats bytes as opaque.*

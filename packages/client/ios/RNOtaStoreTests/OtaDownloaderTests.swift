@@ -383,6 +383,79 @@ final class OtaDownloaderTests: XCTestCase {
     XCTAssertEqual(result.attempts, 1)
   }
 
+  func testExpectedSizeAboveTheMaximumIsRejectedWithoutARequest() {
+    server.respond(serve(content))
+    var settings = config()
+    settings.maxPackageSize = Int64(content.count) - 1
+
+    let result = OtaDownloader(config: settings).download(request())
+
+    assertFailure(.tooLarge, result)
+    XCTAssertEqual(result.attempts, 0)
+    XCTAssertEqual(server.requests.count, 0)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: otaDir.appendingPathComponent("downloads").path))
+    settings.maxPackageSize = Int64(content.count)
+    assertComplete(content, OtaDownloader(config: settings).download(request()))
+  }
+
+  func testDefaultMaximumIs200Megabytes() {
+    server.respond(serve(content))
+    var tooBig = request()
+    tooBig.expectedSize = 200 * 1024 * 1024 + 1
+    assertFailure(.tooLarge, downloader().download(tooBig))
+    XCTAssertEqual(server.requests.count, 0)
+  }
+
+  func testNotEnoughFreeSpaceFailsBeforeTheRequestAndKeepsThePartial() {
+    server.respond(serve(content, sendBytes: half))
+    _ = downloader(maxAttempts: 1).download(request())
+    let kept = partSize()
+    let needed = Int64(content.count - kept + 1_000)
+    server.respond(serve(content))
+    var settings = config()
+    settings.freeSpaceReserve = 1_000
+    settings.freeSpace = { _ in needed - 1 }
+
+    let result = OtaDownloader(config: settings).download(request())
+
+    assertFailure(.diskFull, result)
+    XCTAssertEqual(result.attempts, 0)
+    XCTAssertEqual(server.requests.count, 0)
+    XCTAssertEqual(partSize(), kept)
+    settings.freeSpace = { _ in needed }
+    assertComplete(content, OtaDownloader(config: settings).download(request()))
+    XCTAssertEqual(server.requests[0].headers["range"], "bytes=\(kept)-")
+  }
+
+  func testFreeSpaceIsCheckedAgainBeforeARetry() {
+    server.respond(serve(content, sendBytes: half))
+    let asked = Recording<Int>()
+    var settings = config()
+    settings.freeSpace = { _ in
+      asked.add(1)
+      return asked.values.count == 1 ? Int64.max : 0
+    }
+
+    let result = OtaDownloader(config: settings).download(request())
+
+    assertFailure(.diskFull, result)
+    XCTAssertEqual(result.attempts, 1)
+    XCTAssertEqual(server.requests.count, 1)
+    XCTAssertTrue(partSize() > 0)
+  }
+
+  func testUnknownFreeSpaceDoesNotBlockTheDownload() {
+    server.respond(serve(content))
+    var settings = config()
+    settings.freeSpace = { _ in nil }
+    assertComplete(content, OtaDownloader(config: settings).download(request()))
+  }
+
+  func testDefaultFreeSpaceLookupAnswersForADirectoryThatDoesNotExistYet() {
+    let lookup = DownloadConfig(otaDirectory: otaDir).freeSpace
+    XCTAssertTrue((lookup(otaDir.appendingPathComponent("downloads/\(releaseId)")) ?? 0) > 0)
+  }
+
   // MARK: - Helpers
 
   private func config(maxAttempts: Int = 5, idleTimeoutMillis: Int = 5_000) -> DownloadConfig {
