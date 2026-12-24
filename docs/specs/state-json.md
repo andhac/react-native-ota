@@ -6,6 +6,9 @@
 
 ## Location
 
+`<app-data>` is a directory that backups skip: `noBackupFilesDir` on Android, and on iOS
+Application Support with the OTA directory marked as excluded.
+
 `<app-data>/ota/state.json` — written only by the Bundle Store (M2) via atomic replace; read by the store and by the boot-path resolver (M1).
 
 ## Schema

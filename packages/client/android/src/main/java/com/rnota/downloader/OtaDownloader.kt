@@ -164,7 +164,7 @@ class OtaDownloader(
         null
       } ?: return
     val remaining = request.expectedSize - (resume?.offset ?: 0L)
-    if (free - config.freeSpaceReserve < remaining) {
+    if (free - config.freeSpaceReserve - request.reservedBytes < remaining) {
       throw Failure(DownloadFailureReason.DISK_FULL)
     }
   }
@@ -430,7 +430,7 @@ class OtaDownloader(
   // region rules
 
   private fun invalidReason(request: DownloadRequest): DownloadFailureReason? {
-    if (!OtaStateCodec.isValidSlotId(request.id) || request.expectedSize <= 0) {
+    if (!OtaStateCodec.isValidSlotId(request.id) || request.expectedSize <= 0 || request.reservedBytes < 0) {
       return DownloadFailureReason.INVALID_REQUEST
     }
     if (request.expectedSize > config.maxPackageSize) {

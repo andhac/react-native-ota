@@ -1,6 +1,7 @@
 package com.rnota.store
 
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -27,6 +28,10 @@ class BundleStore(
   @Volatile
   private var cachedState: BundleState = BundleState.EMPTY
 
+  internal val directory: File get() = otaDir
+
+  internal val fileIo: FileIo get() = io
+
   /** `versionName` of the running binary, as configured. */
   val installedBinaryVersion: String?
     get() = config.installedBinaryVersion
@@ -49,7 +54,7 @@ class BundleStore(
     }
 
   /** Atomically persists [state] (write temp → fsync → rename). */
-  fun saveState(state: BundleState) =
+  internal fun saveState(state: BundleState) =
     lock.withLock {
       ensureLayout()
       val normalized =
@@ -85,7 +90,7 @@ class BundleStore(
       slotInfoLocked(slotId)
     }
 
-  fun deleteSlot(slotId: String) =
+  internal fun deleteSlot(slotId: String) =
     lock.withLock {
       requireValidSlotId(slotId)
       if (slotId in reloadLocked().referencedSlotIds()) {
@@ -122,7 +127,7 @@ class BundleStore(
    * Explicitly marks [slotId] as active. Requires a **committed** slot (`bundle.hbc` present).
    * Pass null to clear (embedded fallback). Does not auto-promote pending.
    */
-  fun setActiveSlot(slotId: String?) =
+  internal fun setActiveSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -133,7 +138,11 @@ class BundleStore(
       cachedState = next
     }
 
-  fun setPendingSlot(slotId: String?) =
+  /**
+   * Moves the pending pointer alone, checking and recording nothing. Releases are staged with
+   * [stagePendingRelease]; outside this module only [clearPendingSlot] is available.
+   */
+  internal fun setPendingSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -144,7 +153,7 @@ class BundleStore(
       cachedState = next
     }
 
-  fun clearPendingSlot() {
+  internal fun clearPendingSlot() {
     setPendingSlot(null)
   }
 
@@ -156,7 +165,7 @@ class BundleStore(
    * [manifestSha256Hex] is the SHA-256 of the signed manifest payload. A watchdog rollback
    * records it from `state.json`, so it never has to read the slot.
    */
-  fun stagePendingRelease(
+  internal fun stagePendingRelease(
     slotId: String,
     sequence: Long,
     manifestSha256Hex: String,
@@ -192,7 +201,7 @@ class BundleStore(
     cachedState = next
   }
 
-  fun setPreviousSlot(slotId: String?) =
+  internal fun setPreviousSlot(slotId: String?) =
     lock.withLock {
       if (slotId != null) {
         requireValidSlotId(slotId)
@@ -207,7 +216,7 @@ class BundleStore(
    * Deletes slot directories not referenced by active / pending / previous.
    * Retention policy: active + previous + at most one pending (ARCHITECTURE.md M2).
    */
-  fun garbageCollect(): List<String> =
+  internal fun garbageCollect(): List<String> =
     lock.withLock {
       val keep = reloadLocked().referencedSlotIds()
       val deleted = mutableListOf<String>()
@@ -224,6 +233,33 @@ class BundleStore(
         }
       }
       deleted.sorted()
+    }
+
+  /**
+   * Moves every slot that no pointer names, and that is not in [keep], into [into]. Only renames,
+   * so that the lock is held briefly; the caller deletes the returned directories afterwards.
+   */
+  internal fun detachUnreferencedSlots(
+    keep: Set<String>,
+    into: File,
+  ): List<File> =
+    lock.withLock {
+      val referenced = reloadLocked().referencedSlotIds()
+      if (!io.mkdir(into)) {
+        throw BundleStoreException.IoFailure("Cannot create $into")
+      }
+      io.listNames(slotsDir)
+        .filter { it !in referenced && it !in keep }
+        .mapNotNull { name ->
+          // A leading dot is not a valid slot id, so this never collides with a slot being built.
+          val target = File(into, ".trash-${UUID.randomUUID()}")
+          try {
+            io.rename(File(slotsDir, name), target)
+            target
+          } catch (_: Exception) {
+            null // Left where it is; the next cleanup tries again.
+          }
+        }
     }
 
   /** Path helpers for other modules (Downloader writes into these). */

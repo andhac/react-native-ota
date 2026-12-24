@@ -19,7 +19,7 @@ import kotlin.concurrent.withLock
  * Uses only Bundle Store APIs for `state.json`. Every call throws when that file exists but
  * cannot be read: an unreadable state must not be mistaken for one that is already rolled back.
  */
-class RollbackEngine(
+internal class RollbackEngine(
   private val store: BundleStore,
   private val watchdog: BootWatchdog,
 ) {

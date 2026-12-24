@@ -94,6 +94,7 @@ The resolver contract is therefore: **may be called once per process or once per
 ├── state.json.tmp        ← write-then-rename staging
 ├── downloads/            ← M4's quarantine: everything not yet verified
 │   └── d4e5f6.../        ← one per release id: partial or complete package + resume data
+├── staging/              ← releases being unpacked and slots being deleted; never launched
 ├── slots/
 │   ├── a1b2c3.../        ← slot named by release id
 │   │   ├── manifest.json ← signed metadata
@@ -113,6 +114,7 @@ The resolver contract is therefore: **may be called once per process or once per
 ### M3 — Update Manager (JS orchestrator)
 
 - **Purpose:** the brain; drives the update state machine after boot.
+- **Split:** verify → download → unpack → stage is one native call ([INSTALLER.md](../packages/client/docs/INSTALLER.md)); the JS manager decides when to make it.
 - **Responsibilities:** own the canonical state machine `IDLE → CHECKING → AVAILABLE → DOWNLOADING → VERIFYING → STAGED → (apply per policy) → CONFIRMED | ROLLED_BACK`; call `notifyAppReady()` handshake to M6; sequence M4→M5→M2; expose progress to M9; ensure single-flight (no concurrent checks).
 - **Inputs:** triggers (app start, foreground, timer, manual `checkForUpdate()`); server responses; policy verdicts from M7.
 - **Outputs:** state transitions + events to M9/M8; commands to M4/M5/M2.

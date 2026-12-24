@@ -1,13 +1,16 @@
 package com.rnota.boot
 
+import com.rnota.downloader.DownloadCancellation
 import com.rnota.resolver.BundleResolution
 import com.rnota.resolver.BundleResolver
 import com.rnota.resolver.ResolutionReason
 import com.rnota.rollback.RollbackEngine
+import com.rnota.rollback.RollbackResult
 import com.rnota.store.BundleState
 import com.rnota.store.BundleStore
 import com.rnota.watchdog.BootStateUnreadableException
 import com.rnota.watchdog.BootWatchdog
+import java.io.File
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -16,9 +19,13 @@ import kotlin.concurrent.withLock
  *
  * The host calls [prepareLaunch] once for every JavaScript instance it starts, before loading
  * the bundle, and sends that instance's `notifyAppReady` to the same coordinator.
+ *
+ * Every change to the slot pointers happens under this object's lock: launches, retreats and the
+ * installer's staging step, so that none of them can overwrite another. Keep one per process.
+ * Lock order: install lock, this lock, then the store's and the watchdog's; never the reverse.
  */
 class BootCoordinator(
-  private val store: BundleStore,
+  internal val store: BundleStore,
   private val watchdog: BootWatchdog,
 ) {
   private val lock = ReentrantLock()
@@ -27,6 +34,18 @@ class BootCoordinator(
 
   /** OTA slot handed to the host by the latest [prepareLaunch]; null for the embedded bundle. */
   private var launchedSlot: String? = null
+
+  /** Every slot handed to the host in this process. An earlier instance may still be reading one. */
+  private val launchedSlots = mutableSetOf<String>()
+
+  /** Cancels the install that is running, if any. */
+  private var installCancellation: DownloadCancellation? = null
+
+  /** Shared by every installer over this coordinator. */
+  internal val installGate = InstallGate()
+
+  /** Test seam: runs between reading the state for a promotion and saving it. */
+  internal var beforePromotionSave: (() -> Unit)? = null
 
   /**
    * Returns the bundle to load. Never throws: if a step that protects the app cannot be
@@ -70,6 +89,62 @@ class BootCoordinator(
       true
     }
 
+  /**
+   * Returns to the embedded bundle and cancels a running install, so that it cannot stage a
+   * release afterwards. Does not wait for the install. Throws if the change cannot be saved.
+   */
+  fun rollbackToEmbedded(): RollbackResult =
+    lock.withLock {
+      installCancellation?.cancel()
+      rollback.rollbackToEmbedded()
+    }
+
+  /** As [rollbackToEmbedded], but to the previous slot when there is a usable one. */
+  fun rollbackToPrevious(): RollbackResult =
+    lock.withLock {
+      installCancellation?.cancel()
+      rollback.rollbackToPrevious()
+    }
+
+  internal fun registerInstall(cancellation: DownloadCancellation) =
+    lock.withLock { installCancellation = cancellation }
+
+  internal fun unregisterInstall(cancellation: DownloadCancellation) =
+    lock.withLock {
+      if (installCancellation === cancellation) {
+        installCancellation = null
+      }
+    }
+
+  /** What an installer decides from. Throws if the state or boot history cannot be read. */
+  internal fun installSnapshot(): InstallSnapshot =
+    lock.withLock {
+      InstallSnapshot(store.readStateStrict(), launchedSlots.toSet(), watchdog.requiresRollback())
+    }
+
+  /** See [BundleStore.detachUnreferencedSlots]; slots launched in this process are kept too. */
+  internal fun detachUnusedSlots(into: File): List<File> =
+    lock.withLock { store.detachUnreferencedSlots(launchedSlots, into) }
+
+  /**
+   * Runs [commit], which stages a release, unless the install was cancelled or a rollback is due.
+   * A due rollback clears the pending slot, and that release could then never be staged again.
+   */
+  internal fun commitInstall(
+    cancellation: DownloadCancellation,
+    commit: () -> Unit,
+  ): CommitRefusal? =
+    lock.withLock {
+      when {
+        cancellation.isCancelled -> CommitRefusal.CANCELLED
+        watchdog.requiresRollback() -> CommitRefusal.ROLLBACK_PENDING
+        else -> {
+          commit()
+          null
+        }
+      }
+    }
+
   /** A bundle built for the previous store binary must not run on this one. */
   private fun invalidateAfterBinaryUpdate() {
     // Also the gate for the whole launch: an unreadable state throws before boot.json changes.
@@ -103,6 +178,7 @@ class BootCoordinator(
         watchdog.currentState().confirmedSlot -> state.activeSlot
         else -> state.previousSlot
       }
+    beforePromotionSave?.invoke()
     store.saveState(
       state.copy(
         activeSlot = pending,
@@ -126,7 +202,7 @@ class BootCoordinator(
         if (watchdog.currentState().confirmedSlot != slot) {
           return embedded()
         }
-        launchedSlot = slot
+        launched(slot)
         return resolution
       }
 
@@ -139,8 +215,13 @@ class BootCoordinator(
       }
     }
 
-    launchedSlot = slot
+    launched(slot)
     return resolution
+  }
+
+  private fun launched(slot: String) {
+    launchedSlot = slot
+    launchedSlots.add(slot)
   }
 
   private fun embedded(): BundleResolution = BundleResolution.embedded(ResolutionReason.EMBEDDED)

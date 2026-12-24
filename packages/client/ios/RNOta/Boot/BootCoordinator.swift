@@ -4,8 +4,12 @@ import Foundation
 ///
 /// The host calls ``prepareLaunch()`` once for every JavaScript instance it starts, before loading
 /// the bundle, and sends that instance's `notifyAppReady` to the same coordinator.
+///
+/// Every change to the slot pointers happens under this object's lock: launches, retreats and the
+/// installer's staging step, so that none of them can overwrite another. Keep one per process.
+/// Lock order: install lock, this lock, then the store's and the watchdog's; never the reverse.
 public final class BootCoordinator: @unchecked Sendable {
-  private let store: BundleStore
+  let store: BundleStore
   private let watchdog: BootWatchdog
   private let resolver: BundleResolver
   private let rollback: RollbackEngine
@@ -13,6 +17,18 @@ public final class BootCoordinator: @unchecked Sendable {
 
   /// OTA slot handed to the host by the latest ``prepareLaunch()``; nil for the embedded bundle.
   private var launchedSlot: String?
+
+  /// Every slot handed to the host in this process. An earlier instance may still be reading one.
+  private var launchedSlots = Set<String>()
+
+  /// Cancels the install that is running, if any.
+  private var installCancellation: DownloadCancellation?
+
+  /// Shared by every installer over this coordinator.
+  let installGate = InstallGate()
+
+  /// Test seam: runs between reading the state for a promotion and saving it.
+  var beforePromotionSave: (() -> Void)?
 
   public init(store: BundleStore, watchdog: BootWatchdog) {
     self.store = store
@@ -63,6 +79,63 @@ public final class BootCoordinator: @unchecked Sendable {
     }
   }
 
+  /// Returns to the embedded bundle and cancels a running install, so that it cannot stage a
+  /// release afterwards. Does not wait for the install. Throws if the change cannot be saved.
+  @discardableResult
+  public func rollbackToEmbedded() throws -> RollbackResult {
+    try withLock {
+      installCancellation?.cancel()
+      return try rollback.rollbackToEmbedded()
+    }
+  }
+
+  /// As ``rollbackToEmbedded()``, but to the previous slot when there is a usable one.
+  @discardableResult
+  public func rollbackToPrevious() throws -> RollbackResult {
+    try withLock {
+      installCancellation?.cancel()
+      return try rollback.rollbackToPrevious()
+    }
+  }
+
+  func registerInstall(_ cancellation: DownloadCancellation) {
+    withLock { installCancellation = cancellation }
+  }
+
+  func unregisterInstall(_ cancellation: DownloadCancellation) {
+    withLock {
+      if installCancellation === cancellation { installCancellation = nil }
+    }
+  }
+
+  /// What an installer decides from. Throws if the state or boot history cannot be read.
+  func installSnapshot() throws -> InstallSnapshot {
+    try withLock {
+      InstallSnapshot(
+        state: try store.readStateStrict(),
+        launchedSlots: launchedSlots,
+        rollbackDue: try watchdog.requiresRollback()
+      )
+    }
+  }
+
+  /// See ``BundleStore/detachUnreferencedSlots(keep:into:)``; slots launched in this process are
+  /// kept too.
+  func detachUnusedSlots(into: URL) throws -> [URL] {
+    try withLock { try store.detachUnreferencedSlots(keep: launchedSlots, into: into) }
+  }
+
+  /// Runs `commit`, which stages a release, unless the install was cancelled or a rollback is due.
+  /// A due rollback clears the pending slot, and that release could then never be staged again.
+  func commitInstall(_ cancellation: DownloadCancellation, _ commit: () throws -> Void) throws -> CommitRefusal? {
+    try withLock {
+      if cancellation.isCancelled { return .cancelled }
+      if try watchdog.requiresRollback() { return .rollbackPending }
+      try commit()
+      return nil
+    }
+  }
+
   /// A bundle built for the previous store binary must not run on this one.
   private func invalidateAfterBinaryUpdate() throws {
     // Also the gate for the whole launch: an unreadable state throws before boot.json changes.
@@ -95,6 +168,7 @@ public final class BootCoordinator: @unchecked Sendable {
     state.activeSlot = pending
     state.pendingSlot = nil
     state.previousSlot = previous == pending ? nil : previous
+    beforePromotionSave?()
     try store.saveState(state)
   }
 
@@ -110,7 +184,7 @@ public final class BootCoordinator: @unchecked Sendable {
     } catch {
       // An unrecorded crash loop can never be detected, so only a proven slot may run.
       guard try watchdog.currentState().confirmedSlot == slot else { return embedded() }
-      launchedSlot = slot
+      launched(slot)
       return resolution
     }
 
@@ -124,8 +198,13 @@ public final class BootCoordinator: @unchecked Sendable {
       }
     }
 
-    launchedSlot = slot
+    launched(slot)
     return resolution
+  }
+
+  private func launched(_ slot: String) {
+    launchedSlot = slot
+    launchedSlots.insert(slot)
   }
 
   private func embedded() -> BundleResolution {

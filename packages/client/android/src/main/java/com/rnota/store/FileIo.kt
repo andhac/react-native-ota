@@ -60,7 +60,7 @@ internal class RealFileIo : FileIo {
         fos.fd.sync()
       }
       atomicMove(temporary, target)
-      syncParent(target)
+      target.parentFile?.let(::syncDirectory)
     } catch (e: IOException) {
       if (isNoSpace(e)) {
         temporary.delete()
@@ -101,15 +101,6 @@ internal class RealFileIo : FileIo {
       throw IOException("Could not rename ${from.name} to ${to.name}")
     }
     return true
-  }
-
-  private fun syncParent(file: File) {
-    val parent = file.parentFile ?: return
-    try {
-      FileOutputStream(parent).use { it.fd.sync() }
-    } catch (_: Exception) {
-      // Directory fsync is best-effort; not available on all Android versions.
-    }
   }
 
   private fun isNoSpace(e: IOException): Boolean {

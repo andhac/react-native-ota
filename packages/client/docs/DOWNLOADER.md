@@ -73,10 +73,10 @@ HTTPS is required. `allowInsecureHttp` exists for local development and tests.
 
 ## Size and space limits
 
-Before each request, the bytes still to be written plus `freeSpaceReserve` (default 50 MiB) must be
-free on the volume. If free space cannot be determined, the download goes ahead. The lookup is
-`freeSpace` in the config. These limits cover the download only: **extraction needs its own space
-check.** Policy (M7) may set stricter limits.
+Before each request, the bytes still to be written, the request's `reservedBytes` (default 0) and
+`freeSpaceReserve` (default 50 MiB) must be free on the volume. If free space cannot be determined, the download goes ahead. The lookup is
+`freeSpace` in the config. The installer passes the extracted size as `reservedBytes`, and the
+extractor checks space again. Policy (M7) may set stricter limits.
 
 ## Platform differences
 
@@ -91,7 +91,5 @@ check.** Policy (M7) may set stricter limits.
 
 - `WorkManager` worker and background `URLSession` (downloads stop when the app does)
 - Wi-Fi-only option
-- Extraction into `slots/`, with its own free-space check
-- iOS: exclude `<ota>` from iCloud backup
 - iOS: a privacy manifest (`PrivacyInfo.xcprivacy`) declaring the disk space API used by the
   free-space check, which App Store review requires

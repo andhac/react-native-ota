@@ -6,11 +6,14 @@ public struct DownloadRequest: Equatable, Sendable {
   public var id: String
   public var url: String
   public var expectedSize: Int64
+  /// Space that will be needed once the package is complete, checked before downloading.
+  public var reservedBytes: Int64
 
-  public init(id: String, url: String, expectedSize: Int64) {
+  public init(id: String, url: String, expectedSize: Int64, reservedBytes: Int64 = 0) {
     self.id = id
     self.url = url
     self.expectedSize = expectedSize
+    self.reservedBytes = reservedBytes
   }
 }
 

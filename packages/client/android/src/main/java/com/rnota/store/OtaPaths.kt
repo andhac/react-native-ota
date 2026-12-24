@@ -11,6 +11,8 @@ object OtaPaths {
   const val BOOT_FILE_NAME: String = "boot.json"
   const val DOWNLOADS_DIR_NAME: String = "downloads"
   const val SLOTS_DIR_NAME: String = "slots"
+  /** Where the installer builds a slot, and where slots wait to be deleted. */
+  const val STAGING_DIR_NAME: String = "staging"
   const val BUNDLE_FILE_NAME: String = "bundle.hbc"
   const val MANIFEST_FILE_NAME: String = "manifest.json"
   const val ASSETS_DIR_NAME: String = "assets"

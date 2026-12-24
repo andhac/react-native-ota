@@ -60,6 +60,6 @@ main() → UIApplicationMain → AppDelegate(: RCTAppDelegate)
 | Executed by | C++ `ReactInstance::loadScript` → Hermes | same (shared ReactCommon) |
 | Reload trigger | `ReactHost.reload(reason)` | `RCTTriggerReloadCommandListeners(reason)` |
 | Embedded bundle | `assets/index.android.bundle` (APK) | `main.jsbundle` (.app, code-signed) |
-| OTA storage | `filesDir` | `Library/Application Support` + backup exclusion |
+| OTA storage | `noBackupFilesDir` | `Library/Application Support` + backup exclusion |
 
 **Resolver contract consequence:** may be called once per process (Android) or once per JS instance (iOS reload) — must be pure, instant, idempotent, and never throw.
