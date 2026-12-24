@@ -16,7 +16,9 @@ Apps do not do this themselves: the [Runtime](RUNTIME.md) keeps this contract.
 
 1. Call `prepareLaunch()` once for every JavaScript instance (cold start and reload), before
    loading the bundle. Load the returned path, or the embedded bundle.
-2. Send that instance's `notifyAppReady` to the **same** coordinator object.
+2. Send that instance's `notifyAppReady` to the **same** coordinator object, with the
+   `launchCount` read while the instance runs. Every `prepareLaunch` raises it, and a smaller one is
+   refused, so an instance that is being reloaded cannot confirm the release that replaces it.
 3. Configure the Bundle Store with the running binary's version (`installedBinaryVersion`).
    Without it, store-binary updates are not detected.
 

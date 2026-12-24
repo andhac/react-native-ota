@@ -11,6 +11,8 @@ import {
   type InstallProgress,
   type InstallResult,
   type OtaConfig,
+  type SyncOptions,
+  type SyncResult,
 } from './types.ts';
 
 const CHECK_TIMEOUT_MILLIS = 30_000;
@@ -34,10 +36,23 @@ export interface OtaClient {
   /** Stages the release for the next launch. Resolves with a code whatever happens natively. */
   install(release: ReleaseOffer, options?: InstallOptions): Promise<InstallResult>;
   /**
+   * Checks, downloads, verifies and stages in one call. Never rejects for the server, the network
+   * or the release. It confirms the running release first, so call it after the first screen has
+   * rendered, or pass `notifyAppReady: false`. Calls made meanwhile share one run, with the
+   * `onProgress` and `signal` of the call that started it.
+   */
+  sync(options?: SyncOptions): Promise<SyncResult>;
+  /**
    * Confirms that the running release works. Call it after the first screen has rendered: a
    * release that never confirms is rolled back. False when there is nothing to confirm.
    */
   notifyAppReady(): Promise<boolean>;
+  /**
+   * Reloads JavaScript now, so that a staged release or a retreat runs without restarting the app.
+   * False when there is nothing to apply, or the app is not wired for it. The calling code stops
+   * soon after true.
+   */
+  applyUpdate(): Promise<boolean>;
   /** Takes effect at the next launch. */
   rollbackToEmbedded(): Promise<boolean>;
   /** Takes effect at the next launch. */
@@ -71,6 +86,8 @@ function toProgress(native: NativeInstallProgress): InstallProgress | null {
 export function createOtaClient({ native, platform, fetch }: ClientDependencies): OtaClient {
   let config: OtaConfig | null = null;
   let checking: Promise<CheckResult> | null = null;
+  let syncing: Promise<SyncResult> | null = null;
+  let applying: Promise<boolean> | null = null;
   let installs = 0;
 
   async function check(server: OtaConfig): Promise<CheckResult> {
@@ -105,10 +122,60 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
     }
   }
 
-  return {
+  async function checkAndStage(options: InstallOptions): Promise<SyncResult> {
+    const found = await ota.checkForUpdate();
+    if (found.action === 'rollback') {
+      return { status: 'rollbackRequested', toRelease: found.toRelease };
+    }
+    if (found.action === 'none') {
+      return found.failure === undefined
+        ? { status: 'upToDate' }
+        : { status: 'checkFailed', failure: found.failure };
+    }
+    const releaseId = found.release.id;
+    const result = await ota.install(found.release, options);
+    if (result.code === 'ALREADY_ACTIVE') return { status: 'upToDate' };
+    return result.ok
+      ? { status: 'staged', releaseId, applying: false }
+      : { status: 'installFailed', releaseId, result };
+  }
+
+  const ota: OtaClient = {
     configure(next) {
       config = next;
       checking = null;
+      syncing = null;
+    },
+
+    sync({ notifyAppReady = true, applyNow = false, ...options } = {}) {
+      if (config === null) {
+        return Promise.reject(new Error('Call OtaClient.configure() before sync()'));
+      }
+      // Each call confirms for itself: the one that started the run may have declined to.
+      const confirming = notifyAppReady
+        ? ota.notifyAppReady().then(
+            () => undefined,
+            (error: unknown) => String(error),
+          )
+        : Promise.resolve(undefined);
+      if (syncing === null) {
+        const run: Promise<SyncResult> = confirming
+          .then(() => checkAndStage(options))
+          .catch((error: unknown): SyncResult => ({ status: 'failed', detail: String(error) }))
+          .finally(() => {
+            if (syncing === run) syncing = null;
+          });
+        syncing = run;
+      }
+      const shared = syncing;
+      return confirming.then(async (confirmError) => {
+        let result = await shared;
+        if (applyNow && result.status === 'staged') {
+          // A reload that cannot be made leaves the release staged for the next launch.
+          result = { ...result, applying: await ota.applyUpdate().catch(() => false) };
+        }
+        return { ...result, ...(confirmError === undefined ? {} : { confirmError }) };
+      });
     },
 
     checkForUpdate() {
@@ -161,6 +228,25 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
       return native ? native.notifyAppReady() : false;
     },
 
+    applyUpdate() {
+      // A native half older than this JavaScript has no such method.
+      if (typeof native?.applyUpdate !== 'function') return Promise.resolve(false);
+      // One reload answers every caller, since it ends them all.
+      if (applying === null) {
+        applying = native.applyUpdate().then(
+          (reloading) => {
+            if (!reloading) applying = null;
+            return reloading;
+          },
+          (error: unknown) => {
+            applying = null;
+            throw error;
+          },
+        );
+      }
+      return applying;
+    },
+
     async rollbackToEmbedded() {
       return native ? native.rollbackToEmbedded() : false;
     },
@@ -173,4 +259,5 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
       return (await native?.getCurrentRelease()) ?? null;
     },
   };
+  return ota;
 }

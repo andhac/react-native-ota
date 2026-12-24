@@ -77,6 +77,31 @@ export interface InstallOptions {
   readonly signal?: CancelSignal;
 }
 
+export interface SyncOptions extends InstallOptions {
+  /** Confirm the running release before anything else. Default true. */
+  readonly notifyAppReady?: boolean;
+  /** Reload JavaScript at once when a release was staged. Default false: the next launch. */
+  readonly applyNow?: boolean;
+}
+
+export type SyncResult = {
+  /** Confirming the running release failed. The rest of the sync went ahead. */
+  readonly confirmError?: string;
+} & (
+  | { readonly status: 'upToDate' }
+  /**
+   * Verified and staged. With `applying`, JavaScript is about to reload into it; otherwise it
+   * runs at the next launch.
+   */
+  | { readonly status: 'staged'; readonly releaseId: string; readonly applying: boolean }
+  /** The server asks for a retreat. Nothing applies it: the app decides. */
+  | { readonly status: 'rollbackRequested'; readonly toRelease: string }
+  | { readonly status: 'checkFailed'; readonly failure: CheckFailure }
+  | { readonly status: 'installFailed'; readonly releaseId: string; readonly result: InstallResult }
+  /** The native module itself failed. */
+  | { readonly status: 'failed'; readonly detail: string }
+);
+
 export interface CurrentRelease {
   /** The release this process is running; null for the bundle in the app. */
   readonly running: string | null;

@@ -214,6 +214,53 @@ final class OtaBridgeTests: XCTestCase {
 
   // MARK: - Helpers
 
+  func testApplyUpdateAnswersBeforeItReloads() throws {
+    let runtime = try runtime()
+    _ = runtime.launchBundleURL()
+    let order = Collected<String>()
+    let reloaded = expectation(description: "reload")
+    let bridge = OtaBridge(runtime: { runtime }, emit: { _ in }, reload: {
+      order.add("reload")
+      reloaded.fulfill()
+    })
+    try stage("rel-a", 1)
+
+    bridge.applyUpdate { order.add("answer \((try? $0.get()) == true)") }
+
+    wait(for: [reloaded], timeout: 10)
+    XCTAssertEqual(order.all, ["answer true", "reload"])
+  }
+
+  func testApplyUpdateDoesNothingWithoutSomethingToApplyOrAWayToReload() throws {
+    let runtime = try runtime()
+    _ = runtime.launchBundleURL()
+    let reloads = Collected<Int>()
+    let now: OtaBridge.Executor = { $0() }
+    let able = OtaBridge(runtime: { runtime }, emit: { _ in }, control: now, reload: { reloads.add(1) })
+    let unable = OtaBridge(runtime: { runtime }, emit: { _ in }, control: now)
+
+    XCTAssertFalse(try answer { able.applyUpdate($0) }.get())
+    try stage("rel-a", 1)
+    XCTAssertFalse(try answer { unable.applyUpdate($0) }.get())
+    XCTAssertEqual(reloads.all, [])
+  }
+
+  func testAfterAReloadTheEarlierBridgeNeitherConfirmsNorReloads() throws {
+    let runtime = try runtime()
+    try stage("rel-a", 1)
+    _ = runtime.launchBundleURL()
+    let reloads = Collected<Int>()
+    let earlier = OtaBridge(runtime: { runtime }, emit: { _ in }, reload: { reloads.add(1) })
+    _ = runtime.launchBundleURL()
+    let later = OtaBridge(runtime: { runtime }, emit: { _ in })
+    try stage("rel-b", 2)
+
+    XCTAssertFalse(try answer { earlier.notifyAppReady($0) }.get())
+    XCTAssertFalse(try answer { earlier.applyUpdate($0) }.get())
+    XCTAssertTrue(try answer { later.notifyAppReady($0) }.get())
+    XCTAssertEqual(reloads.all, [])
+  }
+
   private func bridge(
     installs: OtaBridge.Executor? = nil,
     run: @escaping OtaBridge.RunInstall
