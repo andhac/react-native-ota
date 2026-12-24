@@ -6,10 +6,11 @@ import Foundation
 public final class RNOtaBridgeFacade: NSObject {
   private let bridge: OtaBridge
 
-  @objc(initWithProgress:)
-  public init(progress: @escaping (NSDictionary) -> Void) {
+  /// `reload` loads JavaScript again; React Native does that from Objective-C.
+  @objc(initWithProgress:reload:)
+  public init(progress: @escaping (NSDictionary) -> Void, reload: @escaping () -> Void) {
     // The runtime the host's bundleURL() uses: there is one per process.
-    bridge = OtaBridge(runtime: { RNOta.runtime }, emit: { progress($0 as NSDictionary) })
+    bridge = OtaBridge(runtime: { RNOta.runtime }, emit: { progress($0 as NSDictionary) }, reload: reload)
     super.init()
   }
 
@@ -34,6 +35,11 @@ public final class RNOtaBridgeFacade: NSObject {
   @objc(notifyAppReady:)
   public func notifyAppReady(_ completion: @escaping (Bool, NSError?) -> Void) {
     bridge.notifyAppReady { Self.answer($0, completion) }
+  }
+
+  @objc(applyUpdate:)
+  public func applyUpdate(_ completion: @escaping (Bool, NSError?) -> Void) {
+    bridge.applyUpdate { Self.answer($0, completion) }
   }
 
   @objc(rollbackToEmbedded:)

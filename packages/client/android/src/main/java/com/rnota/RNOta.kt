@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import com.facebook.react.ReactHost
+import com.facebook.react.ReactPackage
 import com.rnota.runtime.OtaEnvironment
 import com.rnota.runtime.OtaRuntime
 import java.io.File
@@ -19,6 +21,8 @@ import java.io.File
  * getDefaultReactHost(context, packageList, jsBundleFilePath = RNOta.bundleFile(applicationContext))
  * ```
  *
+ * or, to be able to apply a release without restarting the app, [reactHost] in its place.
+ *
  * OTA runs only in the app's main process; every other process gets the app's own bundle.
  *
  * Only gathers what [OtaRuntime] needs from the platform; it is not part of the JVM tests.
@@ -28,12 +32,39 @@ object RNOta {
 
   @Volatile private var instance: Lazy<OtaRuntime?>? = null
 
+  @Volatile private var host: ReactHost? = null
+
   /**
    * The downloaded bundle to load, or null for the one in the app. The answer is decided once per
    * process. Never throws.
    */
   @JvmStatic
   fun bundleFile(context: Context): String? = runtime(context)?.processBundlePath
+
+  /**
+   * The app's ReactHost, for applying a release by reloading JavaScript. Use it instead of
+   * `getDefaultReactHost` and [bundleFile], not with them: the bundle is chosen each time
+   * JavaScript loads, so any reload runs a staged release. See [OtaReactHost].
+   */
+  @JvmStatic
+  @JvmOverloads
+  fun reactHost(
+    context: Context,
+    packages: List<ReactPackage>,
+    jsMainModulePath: String = "index",
+  ): ReactHost {
+    val app = context.applicationContext ?: context
+    return host ?: synchronized(this) {
+      host ?: OtaReactHost.create(app, packages, jsMainModulePath) { runtime(app)?.launchBundlePath() }
+        .also { host = it }
+    }
+  }
+
+  /** Loads JavaScript again, or null when the app did not use [reactHost]. */
+  internal fun reloader(): (() -> Unit)? =
+    host?.let { created ->
+      { created.reload("react-native-ota: apply update") }
+    }
 
   internal fun runtime(context: Context): OtaRuntime? {
     val app = context.applicationContext ?: context

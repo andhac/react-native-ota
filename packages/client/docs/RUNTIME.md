@@ -38,6 +38,20 @@ getDefaultReactHost(
 )
 ```
 
+Or, to apply a release without restarting the app (`applyUpdate` in [JS_API.md](JS_API.md)), use
+this host **instead**, without `bundleFile`:
+
+```kotlin
+override val reactHost: ReactHost by lazy {
+  RNOta.reactHost(applicationContext, PackageList(this).packages)
+}
+```
+
+It builds the host as `getDefaultReactHost` does, with a bundle loader that asks again each time
+JavaScript loads, so every reload is a new launch. It uses React Native APIs marked
+`@UnstableReactNativeAPI`, all in `OtaReactHost.kt`, checked with 0.89.1 only. Options of
+`getDefaultReactHost` other than the main module path are not offered.
+
 iOS, the React Native factory delegate:
 
 ```swift
@@ -52,8 +66,8 @@ override func bundleURL() -> URL? {
 
 | | Android | iOS |
 |---|---|---|
-| Asked | once per process; the answer is kept | at start and at every reload |
-| Update or retreat takes effect | next process start | next start or reload |
+| Asked | with `bundleFile`, once per process; with `reactHost`, at every load | at start and at every reload |
+| Update or retreat takes effect | next process start; with `reactHost`, also at a reload | next start or reload |
 | OTA directory | `noBackupFilesDir/ota` | `Application Support/ota`, excluded from backup |
 | Debug build | debuggable flag | `DEBUG` compile condition |
 

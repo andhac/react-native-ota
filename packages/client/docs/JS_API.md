@@ -49,6 +49,7 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 | `configure` | the server, app and channel; needed before `checkForUpdate` and `sync` |
 | `checkForUpdate` | `none`, `update` or `rollback` |
 | `sync` | what it did, see below |
+| `applyUpdate` | true when JavaScript is about to reload into another release |
 | `install` | a code; rejects only if the bridge itself fails |
 | `notifyAppReady` | false when there is nothing to confirm, as for the app's own bundle |
 | `rollbackToEmbedded`, `rollbackToPrevious` | whether anything changed; also cancels a running install |
@@ -62,7 +63,7 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 | `status` | Meaning |
 |---|---|
 | `upToDate` | nothing newer to run |
-| `staged` | `releaseId` is verified and waiting for the next launch |
+| `staged` | `releaseId` is verified; with `applying`, about to run, otherwise at the next launch |
 | `rollbackRequested` | the server asks to retreat to `toRelease`; nothing is applied |
 | `checkFailed` | `failure` as for `checkForUpdate`; offline is `NETWORK` |
 | `installFailed` | `result` is the install result that says why |
@@ -77,13 +78,31 @@ caller that opted out cannot keep another's release unconfirmed.
 
 ## When a change takes effect
 
-An installed release, and a retreat, apply at the next launch. There is no restart method.
+An installed release, and a retreat, apply at the next launch unless the app asks for more.
 
-- **Android:** at the next **process** start. The host asks for the bundle once per process, so
-  reloading JavaScript keeps the same one.
+- **Android:** at the next **process** start when the host is wired with `RNOta.bundleFile`, which
+  asks for the bundle once per process. With `RNOta.reactHost` also at any reload of JavaScript.
 - **iOS:** at the next start or reload.
 
 A debug build downloads and stages releases but never launches them.
+
+## Applying at once
+
+Nothing reloads unless the app asks: `sync({ applyNow: true })`, or `applyUpdate()` after an
+`install` or a retreat. JavaScript loads again in the same process, into the staged release.
+
+- Android needs the host from `RNOta.reactHost` (see [RUNTIME.md](RUNTIME.md)); iOS needs nothing
+  beyond the usual `bundleURL`.
+- The answer is false, and nothing happens, when there is nothing to apply, the host is not wired
+  for it, OTA is off, or in a debug build. The release then waits for the next launch.
+- After true, the calling code stops soon. Do not rely on anything that follows.
+- A reload is a launch: the new release has to call `notifyAppReady` (or `sync`), and one that
+  crashes is rolled back like any other. The reload is its first attempt.
+- The instance that asked can no longer confirm anything, so it cannot confirm the new release.
+- A staged release is reloaded into once per process. If that launch could not switch to it, a
+  second request answers false instead of reloading over and over.
+
+Reload when the user will not lose anything: unsaved input and navigation state are gone.
 
 ## Checking
 
@@ -136,5 +155,5 @@ crashes: installs answer `NOT_CONFIGURED` and the other calls answer false or nu
 
 ## Not in this version
 
-A React hook, restarting the app, critical sections, install modes, staged rollout,
+A React hook, restarting the process, critical sections, install modes, staged rollout,
 telemetry, background downloads, the old architecture and Expo.

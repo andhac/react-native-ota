@@ -21,6 +21,8 @@ internal class OtaBridge(
   private val emit: (Map<String, Any?>) -> Unit,
   private val installs: Executor = sharedInstalls,
   private val control: Executor = sharedControl,
+  /** Loads JavaScript again; null when the host cannot choose another bundle that way. */
+  private val reload: (() -> Unit)? = null,
   private val runInstall: (OtaRuntime, ReleaseOffer, DownloadCancellation, (InstallProgress) -> Unit) -> InstallResult =
     { ota, offer, cancellation, onProgress -> ota.installer.install(offer, cancellation, onProgress) },
 ) {
@@ -28,6 +30,9 @@ internal class OtaBridge(
 
   private val eventLock = Any()
   private var open = true
+
+  // JavaScript creates the module, so this is the launch that loaded the instance asking.
+  private val launch: Int? = runtime()?.coordinator?.launchCount
 
   init {
     // Creating the installer cleans up after installs that an earlier process left unfinished.
@@ -69,7 +74,22 @@ internal class OtaBridge(
   }
 
   fun notifyAppReady(done: (Result<Boolean>) -> Unit) {
-    control.execute { done(attempt { runtime()?.coordinator?.notifyAppReady() ?: false }) }
+    control.execute { done(attempt { runtime()?.coordinator?.notifyAppReady(launch) ?: false }) }
+  }
+
+  /**
+   * Reloads JavaScript if that would run something else, and answers whether it will. The answer
+   * is given before the reload, which ends the instance that asked.
+   */
+  fun applyUpdate(done: (Result<Boolean>) -> Unit) {
+    control.execute {
+      val reloading =
+        attempt {
+          reload != null && launch != null && runtime()?.coordinator?.requestReload(launch) == true
+        }
+      done(reloading)
+      if (reloading.getOrDefault(false)) attempt { reload?.invoke() }
+    }
   }
 
   /** Answers whether anything changed. */

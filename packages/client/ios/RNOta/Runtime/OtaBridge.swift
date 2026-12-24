@@ -20,7 +20,10 @@ final class OtaBridge: @unchecked Sendable {
   private let emit: (Answer) -> Void
   private let installs: Executor
   private let control: Executor
+  private let reload: (() -> Void)?
   private let runInstall: RunInstall
+  // JavaScript creates the module, so this is the launch that loaded the instance asking.
+  private let launch: Int?
 
   private let cancellationLock = NSLock()
   private var cancellations: [String: DownloadCancellation] = [:]
@@ -33,12 +36,15 @@ final class OtaBridge: @unchecked Sendable {
     emit: @escaping (Answer) -> Void,
     installs: Executor? = nil,
     control: Executor? = nil,
+    reload: (() -> Void)? = nil,
     runInstall: RunInstall? = nil
   ) {
     self.runtime = runtime
     self.emit = emit
     self.installs = installs ?? { block in OtaBridge.installQueue.async(execute: block) }
     self.control = control ?? { block in OtaBridge.controlQueue.async(execute: block) }
+    self.reload = reload
+    launch = runtime()?.coordinator.launchCount
     self.runInstall = runInstall ?? { ota, offer, cancellation, onProgress in
       ota.installer.install(offer, cancellation: cancellation, onProgress: onProgress)
     }
@@ -68,7 +74,20 @@ final class OtaBridge: @unchecked Sendable {
   }
 
   func notifyAppReady(_ done: @escaping (Result<Bool, Error>) -> Void) {
-    control { [self] in done(Result { try runtime()?.coordinator.notifyAppReady() ?? false }) }
+    control { [self] in done(Result { try runtime()?.coordinator.notifyAppReady(launch: launch) ?? false }) }
+  }
+
+  /// Reloads JavaScript if that would run something else, and answers whether it will. The answer
+  /// is given before the reload, which ends the instance that asked.
+  func applyUpdate(_ done: @escaping (Result<Bool, Error>) -> Void) {
+    control { [self] in
+      let reloading = Result { () throws -> Bool in
+        guard reload != nil, let launch else { return false }
+        return try runtime()?.coordinator.requestReload(launch: launch) ?? false
+      }
+      done(reloading)
+      if case .success(true) = reloading { reload?() }
+    }
   }
 
   /// Answers whether anything changed.

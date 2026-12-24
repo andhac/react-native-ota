@@ -48,6 +48,7 @@ function fakeNative(overrides: Partial<Spec> = {}) {
     notifyAppReady: vi.fn(async () => true),
     rollbackToEmbedded: vi.fn(async () => true),
     rollbackToPrevious: vi.fn(async () => true),
+    applyUpdate: vi.fn(async () => true),
     getCurrentRelease: vi.fn(async () => ({
       running: null as string | null,
       pending: null,
@@ -408,6 +409,7 @@ describe('sync', () => {
     await expect(client(native, fetch).sync()).resolves.toEqual({
       status: 'staged',
       releaseId: 'rel_1',
+      applying: false,
     });
     expect(mocks.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
       fetch.mock.invocationCallOrder[0]!,
@@ -451,6 +453,7 @@ describe('sync', () => {
     await expect(client(native, offered()).sync()).resolves.toEqual({
       status: 'staged',
       releaseId: 'rel_1',
+      applying: false,
     });
   });
 
@@ -489,8 +492,12 @@ describe('sync', () => {
     const second = ota.sync();
     installing.resolve(result('STAGED'));
 
-    await expect(first).resolves.toEqual({ status: 'staged', releaseId: 'rel_1' });
-    await expect(second).resolves.toEqual({ status: 'staged', releaseId: 'rel_1' });
+    await expect(first).resolves.toEqual({ status: 'staged', releaseId: 'rel_1', applying: false });
+    await expect(second).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: false,
+    });
     expect(fetch).toHaveBeenCalledOnce();
     expect(native.install).toHaveBeenCalledOnce();
     // The second call confirms although the first did not ask to.
@@ -510,6 +517,7 @@ describe('sync', () => {
     await expect(client(native, offered()).sync()).resolves.toEqual({
       status: 'staged',
       releaseId: 'rel_1',
+      applying: false,
       confirmError: 'Error: disk full',
     });
   });
@@ -538,5 +546,76 @@ describe('sync', () => {
     const ota = createOtaClient({ native: null, platform: 'android', fetch: respond('{}') });
 
     await expect(ota.sync()).rejects.toThrow('configure');
+  });
+});
+
+describe('applying without a restart', () => {
+  it('is never asked for unless the app does', async () => {
+    const { native, mocks } = fakeNative();
+
+    await client(native, respond(updateBody())).sync();
+
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it('reloads after sync() staged a release, when told to', async () => {
+    const { native, mocks } = fakeNative();
+
+    await expect(client(native, respond(updateBody())).sync({ applyNow: true })).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: true,
+    });
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('does not reload when sync() staged nothing', async () => {
+    const { native, mocks } = fakeNative();
+
+    await client(native).sync({ applyNow: true });
+
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it('says so when native will not reload', async () => {
+    const refused = fakeNative({ applyUpdate: vi.fn(async () => false) });
+    const broken = fakeNative({
+      applyUpdate: vi.fn(async () => {
+        throw new Error('unreadable');
+      }),
+    });
+
+    for (const { native } of [refused, broken]) {
+      await expect(
+        client(native, respond(updateBody())).sync({ applyNow: true }),
+      ).resolves.toMatchObject({ status: 'staged', applying: false });
+    }
+  });
+
+  it('asks native once for calls that share a run', async () => {
+    const { native, mocks } = fakeNative();
+    const ota = client(native, respond(updateBody()));
+
+    const results = await Promise.all([ota.sync({ applyNow: true }), ota.sync({ applyNow: true })]);
+
+    expect(results.map((r) => r.status === 'staged' && r.applying)).toEqual([true, true]);
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('asks native again after a refusal', async () => {
+    const applyUpdate = vi.fn(async () => false);
+    const ota = client(fakeNative({ applyUpdate }).native);
+
+    await ota.applyUpdate();
+    await ota.applyUpdate();
+
+    expect(applyUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers false on a native half without the method, or without any', async () => {
+    const older = fakeNative({ applyUpdate: undefined as never });
+
+    await expect(client(older.native).applyUpdate()).resolves.toBe(false);
+    await expect(client(null).applyUpdate()).resolves.toBe(false);
   });
 });

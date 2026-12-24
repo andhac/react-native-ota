@@ -91,14 +91,20 @@ export default function App() {
   };
 
   // With more than one call, to show that they share one run.
-  const sync = async (calls: number) => {
-    const results = await Promise.all(Array.from({ length: calls }, () => OtaClient.sync()));
+  const sync = async (calls: number, applyNow = false) => {
+    const results = await Promise.all(
+      Array.from({ length: calls }, () => OtaClient.sync({ applyNow })),
+    );
     results.forEach((result, index) => say(`sync ${index + 1}: ${JSON.stringify(result)}`));
     await refresh();
   };
 
+  const apply = async () => {
+    say(`applyUpdate: ${await OtaClient.applyUpdate()}`);
+  };
+
   const rollBack = async (name: string, action: () => Promise<boolean>) => {
-    say(`${name}: ${(await action()) ? 'done, restart the app' : 'nothing to change'}`);
+    say(`${name}: ${(await action()) ? 'done, restart or apply' : 'nothing to change'}`);
     await refresh();
   };
 
@@ -124,6 +130,8 @@ export default function App() {
             <Button title="Check" onPress={() => run('check', check)} />
             <Button title="Sync" onPress={() => run('sync', () => sync(1))} />
             <Button title="Sync twice" onPress={() => run('sync', () => sync(2))} />
+            <Button title="Sync and apply" onPress={() => run('sync', () => sync(1, true))} />
+            <Button title="Apply now" onPress={() => run('apply', apply)} />
             <Button
               title={offer === null ? 'Install' : `Install ${offer.id}`}
               disabled={offer === null || installing}

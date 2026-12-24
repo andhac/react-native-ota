@@ -80,6 +80,8 @@ export interface InstallOptions {
 export interface SyncOptions extends InstallOptions {
   /** Confirm the running release before anything else. Default true. */
   readonly notifyAppReady?: boolean;
+  /** Reload JavaScript at once when a release was staged. Default false: the next launch. */
+  readonly applyNow?: boolean;
 }
 
 export type SyncResult = {
@@ -87,8 +89,11 @@ export type SyncResult = {
   readonly confirmError?: string;
 } & (
   | { readonly status: 'upToDate' }
-  /** Verified and waiting for the next launch. */
-  | { readonly status: 'staged'; readonly releaseId: string }
+  /**
+   * Verified and staged. With `applying`, JavaScript is about to reload into it; otherwise it
+   * runs at the next launch.
+   */
+  | { readonly status: 'staged'; readonly releaseId: string; readonly applying: boolean }
   /** The server asks for a retreat. Nothing applies it: the app decides. */
   | { readonly status: 'rollbackRequested'; readonly toRelease: string }
   | { readonly status: 'checkFailed'; readonly failure: CheckFailure }
