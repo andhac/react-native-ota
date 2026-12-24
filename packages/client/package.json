@@ -20,6 +20,8 @@
     "dist",
     "src",
     "android",
+    "!android/build",
+    "!android/src/test",
     "ios",
     "react-native-ota.podspec",
     "react-native.config.cjs"
