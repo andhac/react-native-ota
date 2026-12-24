@@ -6,7 +6,7 @@ package com.rnota.watchdog
  * Owned exclusively by [BootWatchdog]. Never written by Bundle Store recovery
  * beyond creating an empty placeholder file.
  */
-data class BootState(
+internal data class BootState(
   val schemaVersion: Int = BootPaths.SUPPORTED_SCHEMA_VERSION,
   val bootAttempt: Int = 0,
   val lastSuccessfulBoot: Int = 0,

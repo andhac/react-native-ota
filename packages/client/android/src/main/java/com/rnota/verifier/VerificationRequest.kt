@@ -7,7 +7,7 @@ import java.io.File
  *
  * [allowedRoot] is required — verification fails closed when the bundle path is outside it.
  */
-data class VerificationRequest(
+internal data class VerificationRequest(
   val bundleFile: File,
   val expectedSha256Hex: String,
   val allowedRoot: File,

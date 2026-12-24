@@ -1,6 +1,6 @@
 import Foundation
 
-public enum AtomicWriteCrashPoint: Sendable {
+enum AtomicWriteCrashPoint: Sendable {
   case none
   case afterTempWrite
   case afterTempFsync
@@ -8,13 +8,13 @@ public enum AtomicWriteCrashPoint: Sendable {
   case afterRename
 }
 
-public struct SimulatedCrashError: Error, Equatable {
-  public let message: String
-  public init(_ message: String) { self.message = message }
+struct SimulatedCrashError: Error, Equatable {
+  let message: String
+  init(_ message: String) { self.message = message }
 }
 
 /// Filesystem boundary for the store (injectable for crash / disk-full tests).
-public protocol FileIo: Sendable {
+protocol FileIo: Sendable {
   func writeAtomic(target: URL, temporary: URL, bytes: Data) throws
   func readData(from file: URL) throws -> Data
   func fileExists(_ url: URL) -> Bool
@@ -26,10 +26,10 @@ public protocol FileIo: Sendable {
   func moveItem(from: URL, to: URL) throws
 }
 
-public struct RealFileIo: FileIo {
-  public init() {}
+struct RealFileIo: FileIo {
+  init() {}
 
-  public func writeAtomic(target: URL, temporary: URL, bytes: Data) throws {
+  func writeAtomic(target: URL, temporary: URL, bytes: Data) throws {
     do {
       try FileManager.default.createDirectory(
         at: temporary.deletingLastPathComponent(),
@@ -52,44 +52,44 @@ public struct RealFileIo: FileIo {
     }
   }
 
-  public func readData(from file: URL) throws -> Data {
+  func readData(from file: URL) throws -> Data {
     try Data(contentsOf: file)
   }
 
-  public func fileExists(_ url: URL) -> Bool {
+  func fileExists(_ url: URL) -> Bool {
     FileManager.default.fileExists(atPath: url.path)
   }
 
-  public func isFile(_ url: URL) -> Bool {
+  func isFile(_ url: URL) -> Bool {
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return false }
     return !isDir.boolValue
   }
 
-  public func isDirectory(_ url: URL) -> Bool {
+  func isDirectory(_ url: URL) -> Bool {
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return false }
     return isDir.boolValue
   }
 
-  public func createDirectory(_ url: URL) throws {
+  func createDirectory(_ url: URL) throws {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
   }
 
-  public func removeItem(_ url: URL) throws {
+  func removeItem(_ url: URL) throws {
     if fileExists(url) {
       try FileManager.default.removeItem(at: url)
     }
   }
 
-  public func listDirectoryNames(_ url: URL) throws -> [String] {
+  func listDirectoryNames(_ url: URL) throws -> [String] {
     guard isDirectory(url) else { return [] }
     return try FileManager.default.contentsOfDirectory(atPath: url.path)
   }
 
   /// Atomically replaces `to` with `from` using rename(2). The destination is never absent,
   /// and a failed call leaves it untouched.
-  public func moveItem(from: URL, to: URL) throws {
+  func moveItem(from: URL, to: URL) throws {
     let code: Int32 = from.withUnsafeFileSystemRepresentation { source in
       to.withUnsafeFileSystemRepresentation { destination in
         rename(source!, destination!) == 0 ? 0 : errno
@@ -107,12 +107,12 @@ public struct RealFileIo: FileIo {
 }
 
 /// Test double that can simulate mid-write crashes and disk-full errors.
-public final class ControllableFileIo: FileIo, @unchecked Sendable {
+final class ControllableFileIo: FileIo, @unchecked Sendable {
   private let delegate: FileIo
-  public var crashPoint: AtomicWriteCrashPoint
-  public var failWriteWithDiskFull: Bool
+  var crashPoint: AtomicWriteCrashPoint
+  var failWriteWithDiskFull: Bool
 
-  public init(
+  init(
     delegate: FileIo = RealFileIo(),
     crashPoint: AtomicWriteCrashPoint = .none,
     failWriteWithDiskFull: Bool = false
@@ -122,7 +122,7 @@ public final class ControllableFileIo: FileIo, @unchecked Sendable {
     self.failWriteWithDiskFull = failWriteWithDiskFull
   }
 
-  public func writeAtomic(target: URL, temporary: URL, bytes: Data) throws {
+  func writeAtomic(target: URL, temporary: URL, bytes: Data) throws {
     if failWriteWithDiskFull {
       throw BundleStoreException.diskFull
     }
@@ -158,12 +158,12 @@ public final class ControllableFileIo: FileIo, @unchecked Sendable {
     }
   }
 
-  public func readData(from file: URL) throws -> Data { try delegate.readData(from: file) }
-  public func fileExists(_ url: URL) -> Bool { delegate.fileExists(url) }
-  public func isFile(_ url: URL) -> Bool { delegate.isFile(url) }
-  public func isDirectory(_ url: URL) -> Bool { delegate.isDirectory(url) }
-  public func createDirectory(_ url: URL) throws { try delegate.createDirectory(url) }
-  public func removeItem(_ url: URL) throws { try delegate.removeItem(url) }
-  public func listDirectoryNames(_ url: URL) throws -> [String] { try delegate.listDirectoryNames(url) }
-  public func moveItem(from: URL, to: URL) throws { try delegate.moveItem(from: from, to: to) }
+  func readData(from file: URL) throws -> Data { try delegate.readData(from: file) }
+  func fileExists(_ url: URL) -> Bool { delegate.fileExists(url) }
+  func isFile(_ url: URL) -> Bool { delegate.isFile(url) }
+  func isDirectory(_ url: URL) -> Bool { delegate.isDirectory(url) }
+  func createDirectory(_ url: URL) throws { try delegate.createDirectory(url) }
+  func removeItem(_ url: URL) throws { try delegate.removeItem(url) }
+  func listDirectoryNames(_ url: URL) throws -> [String] { try delegate.listDirectoryNames(url) }
+  func moveItem(from: URL, to: URL) throws { try delegate.moveItem(from: from, to: to) }
 }

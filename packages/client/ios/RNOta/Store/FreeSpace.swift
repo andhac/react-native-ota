@@ -1,10 +1,10 @@
 import Foundation
 
 /// Public only because a public initialiser uses it as a default value.
-public enum FreeSpace {
+enum FreeSpace {
   /// Usable bytes on the volume holding a directory, which may not exist yet. Nil when unknown.
   /// Counts space the system would purge to make room, where the volume reports it.
-  public static func usableBytes(at directory: URL) -> Int64? {
+  static func usableBytes(at directory: URL) -> Int64? {
     var existing = directory.standardizedFileURL
     while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
       existing.deleteLastPathComponent()

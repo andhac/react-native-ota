@@ -3,7 +3,7 @@ package com.rnota.installer
 import com.rnota.store.OtaStateCodec
 
 /** The release to install, as the server offered it. Nothing here is trusted until verified. */
-data class ReleaseOffer(
+internal data class ReleaseOffer(
   val id: String,
   /** The exact text of manifest.json. */
   val manifest: String,
@@ -13,7 +13,7 @@ data class ReleaseOffer(
 )
 
 /** Comes from the app's native build configuration, never from JavaScript. */
-data class InstallerConfig(
+internal data class InstallerConfig(
   /** Raw 32-byte Ed25519 public keys. */
   val trustedPublicKeys: List<ByteArray>,
   val runtimeVersion: String,
@@ -39,7 +39,7 @@ data class InstallerConfig(
 }
 
 /** The same names on iOS; JavaScript sees them as written here. */
-enum class InstallCode {
+internal enum class InstallCode {
   /** Verified and waiting for the next launch. */
   STAGED,
   ALREADY_PENDING,
@@ -63,7 +63,7 @@ enum class InstallCode {
   STORAGE_ERROR,
 }
 
-data class InstallResult(
+internal data class InstallResult(
   val code: InstallCode,
   /** For logs; not stable. */
   val detail: String? = null,
@@ -73,14 +73,14 @@ data class InstallResult(
     get() = code == InstallCode.STAGED || code == InstallCode.ALREADY_PENDING || code == InstallCode.ALREADY_ACTIVE
 }
 
-enum class InstallPhase {
+internal enum class InstallPhase {
   DOWNLOADING,
   VERIFYING,
   STAGING,
 }
 
 /** Byte counts are set only while downloading. They can start above zero and can go back. */
-data class InstallProgress(
+internal data class InstallProgress(
   val releaseId: String,
   val phase: InstallPhase,
   val receivedBytes: Long? = null,

@@ -8,7 +8,7 @@ import Foundation
 /// Every change to the slot pointers happens under this object's lock: launches, retreats and the
 /// installer's staging step, so that none of them can overwrite another. Keep one per process.
 /// Lock order: install lock, this lock, then the store's and the watchdog's; never the reverse.
-public final class BootCoordinator: @unchecked Sendable {
+final class BootCoordinator: @unchecked Sendable {
   let store: BundleStore
   private let watchdog: BootWatchdog
   private let resolver: BundleResolver
@@ -33,7 +33,7 @@ public final class BootCoordinator: @unchecked Sendable {
   /// Test seam: runs between reading the state for a promotion and saving it.
   var beforePromotionSave: (() -> Void)?
 
-  public init(store: BundleStore, watchdog: BootWatchdog) {
+  init(store: BundleStore, watchdog: BootWatchdog) {
     self.store = store
     self.watchdog = watchdog
     self.resolver = BundleResolver(store: store)
@@ -42,7 +42,7 @@ public final class BootCoordinator: @unchecked Sendable {
 
   /// Returns the bundle to load. Never throws: if a step that protects the app cannot be
   /// completed, the result is the embedded bundle.
-  public func prepareLaunch() -> BundleResolution {
+  func prepareLaunch() -> BundleResolution {
     withLock {
       launchedSlot = nil
       // Recovery drops dangling references. Every later step re-reads the disk, so a failed
@@ -72,7 +72,7 @@ public final class BootCoordinator: @unchecked Sendable {
   /// Returns false, and writes nothing, for an embedded launch or when the slot is no longer
   /// the one being watched. Throws if the confirmation cannot be persisted.
   @discardableResult
-  public func notifyAppReady() throws -> Bool {
+  func notifyAppReady() throws -> Bool {
     try withLock {
       guard let slot = launchedSlot, try watchdog.currentState().bootSlot == slot else {
         return false
@@ -85,7 +85,7 @@ public final class BootCoordinator: @unchecked Sendable {
   /// Returns to the embedded bundle and cancels a running install, so that it cannot stage a
   /// release afterwards. Does not wait for the install. Throws if the change cannot be saved.
   @discardableResult
-  public func rollbackToEmbedded() throws -> RollbackResult {
+  func rollbackToEmbedded() throws -> RollbackResult {
     try withLock {
       installCancellation?.cancel()
       return try rollback.rollbackToEmbedded()
@@ -94,7 +94,7 @@ public final class BootCoordinator: @unchecked Sendable {
 
   /// As ``rollbackToEmbedded()``, but to the previous slot when there is a usable one.
   @discardableResult
-  public func rollbackToPrevious() throws -> RollbackResult {
+  func rollbackToPrevious() throws -> RollbackResult {
     try withLock {
       installCancellation?.cancel()
       return try rollback.rollbackToPrevious()

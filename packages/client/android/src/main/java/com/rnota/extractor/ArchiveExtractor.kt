@@ -15,7 +15,7 @@ import java.util.zip.CRC32
 import java.util.zip.Inflater
 
 /** Why a package was not unpacked. The iOS names are the same. */
-enum class ExtractionResult {
+internal enum class ExtractionResult {
   OK,
   DESTINATION_EXISTS,
   TOO_LARGE,

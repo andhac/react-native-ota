@@ -35,7 +35,7 @@ import kotlin.concurrent.withLock
  *
  * Create one per [BootCoordinator], and call [install] off the main thread.
  */
-class OtaInstaller internal constructor(
+internal class OtaInstaller internal constructor(
   private val coordinator: BootCoordinator,
   private val config: InstallerConfig,
   private val freeSpace: (File) -> Long?,

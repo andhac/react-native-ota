@@ -4,7 +4,7 @@ package com.rnota.store
  * Encode / decode `state.json` with stable key order (no third-party JSON dependency).
  * Invalid slot-ids are normalized to null (path-traversal defense).
  */
-object OtaStateCodec {
+internal object OtaStateCodec {
   /** Bound on [BundleState.rejectedReleases]; the oldest is dropped first. */
   const val MAX_REJECTED_RELEASES: Int = 20
 

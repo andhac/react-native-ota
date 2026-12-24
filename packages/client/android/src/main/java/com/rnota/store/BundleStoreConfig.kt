@@ -10,7 +10,7 @@ import java.io.File
  * @property supportedSchemaVersion Must match [OtaPaths.SUPPORTED_SCHEMA_VERSION] unless testing.
  * @property fileIo Injectable IO for crash / disk-full tests. Defaults to real FS.
  */
-data class BundleStoreConfig(
+internal data class BundleStoreConfig(
   val otaDirectory: File,
   val installedBinaryVersion: String? = null,
   val supportedSchemaVersion: Int = OtaPaths.SUPPORTED_SCHEMA_VERSION,

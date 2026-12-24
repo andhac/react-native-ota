@@ -1,21 +1,21 @@
 import Foundation
 
-public struct BootState: Equatable, Sendable {
-  public var schemaVersion: Int
-  public var bootAttempt: Int
-  public var lastSuccessfulBoot: Int
-  public var status: BootStatus
-  public var consecutiveFailures: Int
-  public var lastFailureReason: BootFailureReason
+struct BootState: Equatable, Sendable {
+  var schemaVersion: Int
+  var bootAttempt: Int
+  var lastSuccessfulBoot: Int
+  var status: BootStatus
+  var consecutiveFailures: Int
+  var lastFailureReason: BootFailureReason
   /// Target of a rollback that has been started but not acknowledged by `BootWatchdog.reset`.
   /// Slot id, or "" for the embedded bundle; nil when no rollback is in flight.
-  public var rollbackTarget: String?
+  var rollbackTarget: String?
   /// Slot the attempt and failure counters belong to; nil when unknown.
-  public var bootSlot: String?
+  var bootSlot: String?
   /// Last slot that confirmed a successful boot under this binary.
-  public var confirmedSlot: String?
+  var confirmedSlot: String?
 
-  public static let empty = BootState(
+  static let empty = BootState(
     schemaVersion: BootPaths.supportedSchemaVersion,
     bootAttempt: 0,
     lastSuccessfulBoot: 0,
@@ -24,7 +24,7 @@ public struct BootState: Equatable, Sendable {
     lastFailureReason: .none
   )
 
-  public init(
+  init(
     schemaVersion: Int = BootPaths.supportedSchemaVersion,
     bootAttempt: Int = 0,
     lastSuccessfulBoot: Int = 0,

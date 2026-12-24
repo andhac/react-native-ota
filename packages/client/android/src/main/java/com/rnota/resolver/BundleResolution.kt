@@ -7,7 +7,7 @@ package com.rnota.resolver
  * loads its packaged asset. When [source] is [BundleSource.OTA], [bundlePath] is
  * an absolute filesystem path to `bundle.hbc`.
  */
-data class BundleResolution(
+internal data class BundleResolution(
   val source: BundleSource,
   val bundlePath: String?,
   val slotId: String?,

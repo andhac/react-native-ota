@@ -10,6 +10,9 @@ Sources:
 - Android: `android/src/main/java/com/rnota/runtime/`, glue in `com/rnota/RNOta.kt`
 - iOS: `ios/RNOta/Runtime/`, glue in `ios/RNOta/RNOta.swift`
 
+`RNOta` is the only public native entry point; the store, watchdog, coordinator and installer are
+internal, so an app cannot make a second set that would not share their locks.
+
 The glue only gathers what the platform knows: directory, version, build type and settings. The
 decisions are in `OtaRuntime` and `OtaSettings`, which the JVM and Swift tests cover.
 
@@ -103,7 +106,5 @@ the whole configuration.
   `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
 - The library cannot be linked into an app until the native module exists: `OtaPackage` is still a
   placeholder that is not a `ReactPackage`.
-- `BootCoordinator` and `OtaInstaller` still have public constructors. A second coordinator over
-  the same directory would not share the first one's lock.
 - The Android glue has only been type-checked against `android.jar`; nothing has run on a device or
   emulator. The iOS glue has been compiled for macOS only.

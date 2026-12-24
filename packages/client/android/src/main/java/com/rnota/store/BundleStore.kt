@@ -13,7 +13,7 @@ import kotlin.concurrent.withLock
  *
  * Thread-safe: all public mutations take an internal lock.
  */
-class BundleStore(
+internal class BundleStore(
   private val config: BundleStoreConfig,
 ) {
   private val lock = ReentrantLock()

@@ -11,7 +11,7 @@ import com.rnota.store.BundleStore
  * No React Native host integration in this milestone — filesystem resolution only.
  * Ignores `pendingSlot` (never boot pending; M6 owns promotion).
  */
-class BundleResolver(
+internal class BundleResolver(
   private val store: BundleStore,
 ) {
   /**

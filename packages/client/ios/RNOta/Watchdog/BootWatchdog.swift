@@ -3,7 +3,7 @@ import Foundation
 /// M6 — Boot Watchdog (iOS).
 ///
 /// Owns `boot.json` only. Reports when rollback is advised; never mutates Bundle Store.
-public final class BootWatchdog: @unchecked Sendable {
+final class BootWatchdog: @unchecked Sendable {
   private let config: BootWatchdogConfig
   private let io: FileIo
   private let lock = NSRecursiveLock()
@@ -11,7 +11,7 @@ public final class BootWatchdog: @unchecked Sendable {
   private let bootTempFile: URL
   private var cached: BootState = .empty
 
-  public init(config: BootWatchdogConfig) {
+  init(config: BootWatchdogConfig) {
     self.config = config
     self.io = config.fileIo
     self.bootFile = config.otaDirectory.appendingPathComponent(BootPaths.bootFileName)
@@ -79,11 +79,11 @@ public final class BootWatchdog: @unchecked Sendable {
     }
   }
 
-  public func currentStatus() throws -> BootStatus {
+  func currentStatus() throws -> BootStatus {
     try withLock { try readStateLocked().status }
   }
 
-  public func requiresRollback() throws -> Bool {
+  func requiresRollback() throws -> Bool {
     try withLock { try readStateLocked().status == .rollbackRequired }
   }
 
@@ -126,7 +126,7 @@ public final class BootWatchdog: @unchecked Sendable {
 
   /// Read-only snapshot. Like every call here, throws ``BootStateUnreadableError`` if the file
   /// cannot be read.
-  public func currentState() throws -> BootState {
+  func currentState() throws -> BootState {
     try withLock { try readStateLocked() }
   }
 

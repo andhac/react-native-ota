@@ -24,7 +24,7 @@ import kotlin.concurrent.withLock
  * installer's staging step, so that none of them can overwrite another. Keep one per process.
  * Lock order: install lock, this lock, then the store's and the watchdog's; never the reverse.
  */
-class BootCoordinator(
+internal class BootCoordinator(
   internal val store: BundleStore,
   private val watchdog: BootWatchdog,
 ) {

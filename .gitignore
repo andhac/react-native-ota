@@ -47,3 +47,5 @@ packages/client/store-jvm/build/
 .npmrc.local
 .rn-src/
 .cursor/
+# SwiftPM
+.build/

@@ -3,7 +3,7 @@ package com.rnota.verifier
 /**
  * Outcome of [BundleVerifier.verify]. Never throws for expected rejection cases.
  */
-data class VerificationResult(
+internal data class VerificationResult(
   val status: VerificationStatus,
   val reason: VerificationFailureReason,
   val expectedSha256Hex: String?,

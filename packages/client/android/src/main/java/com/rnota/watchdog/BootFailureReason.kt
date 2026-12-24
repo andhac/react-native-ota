@@ -3,7 +3,7 @@ package com.rnota.watchdog
 /**
  * Why the watchdog considers the boot unhealthy (diagnostics / future telemetry).
  */
-enum class BootFailureReason {
+internal enum class BootFailureReason {
   NONE,
   /** Previous launch called [BootWatchdog.beginBoot] but never [BootWatchdog.markBootSuccessful]. */
   INCOMPLETE_BOOT,

@@ -1,12 +1,12 @@
 import Foundation
 
-public struct BootWatchdogConfig: Sendable {
-  public var otaDirectory: URL
-  public var maxFailedAttempts: Int
-  public var supportedSchemaVersion: Int
-  public var fileIo: FileIo
+struct BootWatchdogConfig: Sendable {
+  var otaDirectory: URL
+  var maxFailedAttempts: Int
+  var supportedSchemaVersion: Int
+  var fileIo: FileIo
 
-  public init(
+  init(
     otaDirectory: URL,
     maxFailedAttempts: Int = 2,
     supportedSchemaVersion: Int = BootPaths.supportedSchemaVersion,
@@ -20,8 +20,8 @@ public struct BootWatchdogConfig: Sendable {
   }
 }
 
-public enum BootPaths {
-  public static let bootFileName = "boot.json"
-  public static let bootTempFileName = "boot.json.tmp"
-  public static let supportedSchemaVersion = 1
+enum BootPaths {
+  static let bootFileName = "boot.json"
+  static let bootTempFileName = "boot.json.tmp"
+  static let supportedSchemaVersion = 1
 }

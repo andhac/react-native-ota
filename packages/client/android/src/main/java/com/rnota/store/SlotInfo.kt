@@ -8,7 +8,7 @@ import java.io.File
  * A slot is **committed** only when [bundleFile] exists as a regular file.
  * [createSlot] never marks a slot active — activation is explicit via [BundleStore.setActiveSlot].
  */
-data class SlotInfo(
+internal data class SlotInfo(
   val id: String,
   val directory: File,
   val bundleFile: File,

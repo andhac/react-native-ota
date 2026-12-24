@@ -2,14 +2,14 @@ import Foundation
 
 /// What to download. `id` is the release id; it names `downloads/<id>/`.
 /// `expectedSize` is the manifest's `packageSize`.
-public struct DownloadRequest: Equatable, Sendable {
-  public var id: String
-  public var url: String
-  public var expectedSize: Int64
+struct DownloadRequest: Equatable, Sendable {
+  var id: String
+  var url: String
+  var expectedSize: Int64
   /// Space that will be needed once the package is complete, checked before downloading.
-  public var reservedBytes: Int64
+  var reservedBytes: Int64
 
-  public init(id: String, url: String, expectedSize: Int64, reservedBytes: Int64 = 0) {
+  init(id: String, url: String, expectedSize: Int64, reservedBytes: Int64 = 0) {
     self.id = id
     self.url = url
     self.expectedSize = expectedSize
@@ -17,31 +17,31 @@ public struct DownloadRequest: Equatable, Sendable {
   }
 }
 
-public struct DownloadConfig: Sendable {
-  public var otaDirectory: URL
+struct DownloadConfig: Sendable {
+  var otaDirectory: URL
   /// Requests made by one ``OtaDownloader/download(_:cancellation:onProgress:)`` call before it
   /// gives up.
-  public var maxAttempts: Int
-  public var initialBackoffMillis: Int
-  public var maxBackoffMillis: Int
+  var maxAttempts: Int
+  var initialBackoffMillis: Int
+  var maxBackoffMillis: Int
   /// Longest wait for the next bytes before the attempt is abandoned.
-  public var idleTimeoutMillis: Int
+  var idleTimeoutMillis: Int
   /// Permits `http://`. For local development and tests only.
-  public var allowInsecureHttp: Bool
+  var allowInsecureHttp: Bool
   /// Narrows ``allowInsecureHttp`` to the device itself.
-  public var insecureHttpLoopbackOnly: Bool
+  var insecureHttpLoopbackOnly: Bool
   /// Largest ``DownloadRequest/expectedSize`` accepted.
-  public var maxPackageSize: Int64
+  var maxPackageSize: Int64
   /// Bytes that must stay free beyond what a request still has to write.
-  public var freeSpaceReserve: Int64
+  var freeSpaceReserve: Int64
   /// Usable bytes on the volume holding a directory, which may not exist yet. Nil when unknown, in
   /// which case the download goes ahead.
-  public var freeSpace: @Sendable (URL) -> Int64?
-  public var fileIo: FileIo
+  var freeSpace: @Sendable (URL) -> Int64?
+  var fileIo: FileIo
   /// Waits between attempts; returns early when cancelled.
-  public var pause: @Sendable (Int, DownloadCancellation) -> Void
+  var pause: @Sendable (Int, DownloadCancellation) -> Void
 
-  public init(
+  init(
     otaDirectory: URL,
     maxAttempts: Int = 5,
     initialBackoffMillis: Int = 1_000,
@@ -76,7 +76,7 @@ public struct DownloadConfig: Sendable {
   }
 }
 
-public enum DownloadFailureReason: String, Sendable, Equatable {
+enum DownloadFailureReason: String, Sendable, Equatable {
   case none
   /// Bad id, size or URL.
   case invalidRequest
@@ -98,15 +98,15 @@ public enum DownloadFailureReason: String, Sendable, Equatable {
 
 /// Outcome of a download. `file` is set only on success. The bytes are **not** verified: hashes and
 /// signatures are the Verifier's job.
-public struct DownloadResult: Equatable, Sendable {
-  public var reason: DownloadFailureReason
-  public var file: URL?
-  public var attempts: Int
-  public var httpStatus: Int?
+struct DownloadResult: Equatable, Sendable {
+  var reason: DownloadFailureReason
+  var file: URL?
+  var attempts: Int
+  var httpStatus: Int?
 
-  public var isComplete: Bool { reason == .none }
+  var isComplete: Bool { reason == .none }
 
-  public init(reason: DownloadFailureReason, file: URL? = nil, attempts: Int, httpStatus: Int? = nil) {
+  init(reason: DownloadFailureReason, file: URL? = nil, attempts: Int, httpStatus: Int? = nil) {
     self.reason = reason
     self.file = file
     self.attempts = attempts
@@ -116,21 +116,21 @@ public struct DownloadResult: Equatable, Sendable {
 
 /// Cancels one download from any thread, without blocking it. The partial file is kept for a later
 /// resume.
-public final class DownloadCancellation: @unchecked Sendable {
+final class DownloadCancellation: @unchecked Sendable {
   private let lock = NSLock()
   private let signal = DispatchSemaphore(value: 0)
   private var cancelled = false
   private var abort: (() -> Void)?
 
-  public init() {}
+  init() {}
 
-  public var isCancelled: Bool {
+  var isCancelled: Bool {
     lock.lock()
     defer { lock.unlock() }
     return cancelled
   }
 
-  public func cancel() {
+  func cancel() {
     lock.lock()
     let first = !cancelled
     cancelled = true
@@ -142,7 +142,7 @@ public final class DownloadCancellation: @unchecked Sendable {
 
   /// Waits up to `milliseconds`; true if cancelled.
   @discardableResult
-  public func wait(milliseconds: Int) -> Bool {
+  func wait(milliseconds: Int) -> Bool {
     if isCancelled { return true }
     if signal.wait(timeout: .now() + .milliseconds(milliseconds)) == .success {
       signal.signal()

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum RollbackReason: String, Sendable, Equatable {
+enum RollbackReason: String, Sendable, Equatable {
   case none
   case notRequired
   case watchdogRequired

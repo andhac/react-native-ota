@@ -11,7 +11,7 @@ import kotlin.concurrent.thread
  * What to download. [id] is the release id; it names `downloads/<id>/`.
  * [expectedSize] is the manifest's `packageSize`.
  */
-data class DownloadRequest(
+internal data class DownloadRequest(
   val id: String,
   val url: String,
   val expectedSize: Long,
@@ -30,7 +30,7 @@ data class DownloadRequest(
  *   Null when unknown, in which case the download goes ahead.
  * @property pause Waits between attempts; returns early when cancelled.
  */
-data class DownloadConfig(
+internal data class DownloadConfig(
   val otaDirectory: File,
   val maxAttempts: Int = 5,
   val initialBackoffMillis: Long = 1_000,
@@ -54,7 +54,7 @@ data class DownloadConfig(
   }
 }
 
-enum class DownloadFailureReason {
+internal enum class DownloadFailureReason {
   NONE,
   /** Bad id, size or URL. */
   INVALID_REQUEST,
@@ -78,7 +78,7 @@ enum class DownloadFailureReason {
  * Outcome of [OtaDownloader.download]. [file] is set only on success. The bytes are **not**
  * verified: hashes and signatures are the Verifier's job.
  */
-data class DownloadResult(
+internal data class DownloadResult(
   val reason: DownloadFailureReason,
   val file: File?,
   val attempts: Int,
@@ -91,7 +91,7 @@ data class DownloadResult(
  * Cancels one download from any thread, without blocking it. The partial file is kept for a later
  * resume. A read that is waiting on a silent server may only end at the idle timeout.
  */
-class DownloadCancellation {
+internal class DownloadCancellation {
   private val latch = CountDownLatch(1)
 
   @Volatile

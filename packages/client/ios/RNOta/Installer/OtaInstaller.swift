@@ -7,7 +7,7 @@ import Foundation
 ///
 /// Create one per ``BootCoordinator``, and call ``install(_:cancellation:onProgress:)`` off the main
 /// thread.
-public final class OtaInstaller: @unchecked Sendable {
+final class OtaInstaller: @unchecked Sendable {
   private let coordinator: BootCoordinator
   private let config: InstallerConfig
   private let freeSpace: @Sendable (URL) -> Int64?
@@ -22,7 +22,7 @@ public final class OtaInstaller: @unchecked Sendable {
   /// Nil when the configuration is unusable.
   private let downloader: OtaDownloader?
 
-  public convenience init(coordinator: BootCoordinator, config: InstallerConfig) {
+  convenience init(coordinator: BootCoordinator, config: InstallerConfig) {
     self.init(
       coordinator: coordinator,
       config: config,
@@ -85,7 +85,7 @@ public final class OtaInstaller: @unchecked Sendable {
 
   /// Blocks until the release is staged or refused. Never throws. `onProgress` is called on a
   /// background thread. `cancellation` has no effect once the release is being staged.
-  public func install(
+  func install(
     _ offer: ReleaseOffer,
     cancellation: DownloadCancellation = DownloadCancellation(),
     onProgress: ((InstallProgress) -> Void)? = nil
@@ -108,7 +108,7 @@ public final class OtaInstaller: @unchecked Sendable {
 
   /// Removes what an interrupted install left behind. Runs in the background when the installer is
   /// created; never part of a launch. Does nothing while an install runs.
-  public func cleanUp() {
+  func cleanUp() {
     guard gate.files.try() else { return }
     defer { gate.files.unlock() }
     excludeFromBackup()

@@ -3,7 +3,7 @@ package com.rnota.rollback
 /**
  * What the engine intends to do (diagnostics + [RollbackEngine.currentRollbackDecision]).
  */
-enum class RollbackDecision {
+internal enum class RollbackDecision {
   /** Watchdog does not require rollback, or there is nothing to change. */
   NO_ACTION,
 

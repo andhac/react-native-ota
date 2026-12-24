@@ -1,7 +1,7 @@
 import Foundation
 
 /// Typed failures for the Bundle Store (same cases as Android `BundleStoreException`).
-public enum BundleStoreException: Error, Equatable, LocalizedError {
+enum BundleStoreException: Error, Equatable, LocalizedError {
   case invalidSlotId(String)
   case slotNotFound(String)
   case slotAlreadyExists(String)
@@ -13,7 +13,7 @@ public enum BundleStoreException: Error, Equatable, LocalizedError {
   case diskFull
   case ioFailure(String)
 
-  public var errorDescription: String? {
+  var errorDescription: String? {
     switch self {
     case let .invalidSlotId(id): "Invalid slot id: \(id)"
     case let .slotNotFound(id): "Slot not found: \(id)"

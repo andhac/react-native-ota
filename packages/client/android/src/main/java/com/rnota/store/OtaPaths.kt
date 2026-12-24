@@ -4,7 +4,7 @@ package com.rnota.store
  * Canonical relative paths under `<app-data>/ota/`.
  * No magic strings elsewhere in the store.
  */
-object OtaPaths {
+internal object OtaPaths {
   const val OTA_DIR_NAME: String = "ota"
   const val STATE_FILE_NAME: String = "state.json"
   const val STATE_TEMP_FILE_NAME: String = "state.json.tmp"

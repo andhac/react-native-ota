@@ -3,7 +3,7 @@ package com.rnota.verifier
 /**
  * Typed rejection reasons aligned with ARCHITECTURE.md M5 (`E_*` codes).
  */
-enum class VerificationFailureReason {
+internal enum class VerificationFailureReason {
   NONE,
   BUNDLE_MISSING,
   BUNDLE_UNREADABLE,

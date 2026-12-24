@@ -4,7 +4,7 @@ package com.rnota.resolver
  * Diagnostic reason for a [BundleResolution].
  * For telemetry / logging only — never used to drive control flow outside the resolver.
  */
-enum class ResolutionReason {
+internal enum class ResolutionReason {
   /** `activeSlot` is null after a read-only peek. */
   NO_ACTIVE_SLOT,
 

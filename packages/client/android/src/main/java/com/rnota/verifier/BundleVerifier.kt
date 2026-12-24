@@ -10,7 +10,7 @@ import java.security.MessageDigest
  * Pipeline: path safety → exists → readable → size → SHA-256 → optional Ed25519 manifest
  * signature → optional runtimeVersion → VERIFIED / REJECTED.
  */
-class BundleVerifier(
+internal class BundleVerifier(
   private val chunkSizeBytes: Int = DEFAULT_CHUNK_SIZE_BYTES,
 ) {
   /**

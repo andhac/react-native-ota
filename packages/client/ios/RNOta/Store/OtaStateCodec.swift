@@ -1,14 +1,14 @@
 import Foundation
 
 /// Encode / decode `state.json` with stable key order.
-public enum OtaStateCodec {
+enum OtaStateCodec {
   /// Bound on ``BundleState/rejectedReleases``; the oldest is dropped first.
-  public static let maxRejectedReleases = 20
+  static let maxRejectedReleases = 20
 
   /// The largest integer that is exact in Kotlin, Swift and JavaScript.
-  public static let maxSequence: Int64 = (1 << 53) - 1
+  static let maxSequence: Int64 = (1 << 53) - 1
 
-  public static func encode(_ state: BundleState) -> Data {
+  static func encode(_ state: BundleState) -> Data {
     var parts: [String] = []
     parts.append("\"schemaVersion\":\(state.schemaVersion)")
     parts.append("\"installedBinaryVersion\":\(jsonStringOrNull(state.installedBinaryVersion))")
@@ -27,7 +27,7 @@ public enum OtaStateCodec {
     return Data(body.utf8)
   }
 
-  public static func decode(bytes: Data, supportedSchemaVersion: Int) -> BundleState? {
+  static func decode(bytes: Data, supportedSchemaVersion: Int) -> BundleState? {
     guard !bytes.isEmpty, let text = String(data: bytes, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
       return nil
     }
@@ -51,22 +51,22 @@ public enum OtaStateCodec {
   }
 
   /// A SHA-256 in the only form stored: 64 lowercase hex characters.
-  public static func isReleaseHash(_ hash: String) -> Bool {
+  static func isReleaseHash(_ hash: String) -> Bool {
     hash.utf8.count == 64 && hash.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
   }
 
-  public static func sanitizeSequence(_ sequence: Int64?) -> Int64? {
+  static func sanitizeSequence(_ sequence: Int64?) -> Int64? {
     guard let sequence, (1...maxSequence).contains(sequence) else { return nil }
     return sequence
   }
 
-  public static func sanitizeRejected(_ hashes: [String]) -> [String] {
+  static func sanitizeRejected(_ hashes: [String]) -> [String] {
     var seen = Set<String>()
     let valid = hashes.filter { isReleaseHash($0) && seen.insert($0).inserted }
     return Array(valid.suffix(maxRejectedReleases))
   }
 
-  public static func sanitizeSlotReleases(_ releases: [String: String]) -> [String: String] {
+  static func sanitizeSlotReleases(_ releases: [String: String]) -> [String: String] {
     releases.filter { isValidSlotId($0.key) && isReleaseHash($0.value) }
   }
 
@@ -83,13 +83,13 @@ public enum OtaStateCodec {
     return result
   }
 
-  public static func isValidSlotId(_ slotId: String) -> Bool {
+  static func isValidSlotId(_ slotId: String) -> Bool {
     // The whole string: `$` alone would also match before a trailing newline.
     slotId.range(of: OtaPaths.slotIdPattern, options: .regularExpression)
       == slotId.startIndex..<slotId.endIndex
   }
 
-  public static func sanitizeSlotId(_ raw: String?) -> String? {
+  static func sanitizeSlotId(_ raw: String?) -> String? {
     guard let raw, !raw.isEmpty else { return nil }
     return isValidSlotId(raw) ? raw : nil
   }
