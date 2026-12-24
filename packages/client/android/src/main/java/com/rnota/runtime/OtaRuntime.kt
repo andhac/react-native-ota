@@ -1,0 +1,82 @@
+package com.rnota.runtime
+
+import com.rnota.boot.BootCoordinator
+import com.rnota.installer.InstallerConfig
+import com.rnota.installer.OtaInstaller
+import com.rnota.resolver.BundleSource
+import com.rnota.store.BundleStore
+import com.rnota.store.BundleStoreConfig
+import com.rnota.watchdog.BootWatchdog
+import com.rnota.watchdog.BootWatchdogConfig
+import java.io.File
+
+/** What the platform knows about the app; gathered by the framework glue. */
+internal class OtaEnvironment(
+  val otaDirectory: File,
+  /** Version name and build number: any new store binary must change it. */
+  val binaryVersion: String,
+  val isDebugBuild: Boolean,
+  val settings: Map<String, Any?>,
+)
+
+/**
+ * The OTA objects of one process. The host's launch code and, later, the native module share it;
+ * a second coordinator over the same directory would not share its lock.
+ */
+internal class OtaRuntime private constructor(
+  val config: InstallerConfig,
+  val coordinator: BootCoordinator,
+  private val isDebugBuild: Boolean,
+  private val log: (String) -> Unit,
+) {
+  /** Created on first use, which also cleans up after interrupted installs. */
+  val installer: OtaInstaller by lazy { OtaInstaller(coordinator, config) }
+
+  /**
+   * The downloaded bundle to load, or null for the one in the app. Records a boot attempt, so call
+   * it once for each JavaScript instance that will load the answer. Never throws.
+   */
+  fun launchBundlePath(): String? {
+    // Debug builds load from Metro, and a notifyAppReady from there must not confirm a slot.
+    if (isDebugBuild) return null
+    return guarded(log, "launch") {
+      coordinator.prepareLaunch().takeIf { it.source == BundleSource.OTA }?.bundlePath
+    }
+  }
+
+  /** [launchBundlePath] for a host that reads the path once per process, as Android does. */
+  val processBundlePath: String? by lazy { launchBundlePath() }
+
+  companion object {
+    /** Null when OTA cannot run safely; the app then uses its own bundle. Never throws. */
+    fun create(
+      environment: () -> OtaEnvironment,
+      log: (String) -> Unit,
+    ): OtaRuntime? =
+      guarded(log, "set-up") {
+        val app = environment()
+        require(app.binaryVersion.isNotBlank()) { "the binary version is unknown" }
+        val config = OtaSettings.parse(app.settings, app.isDebugBuild)
+        val store = BundleStore(BundleStoreConfig(app.otaDirectory, installedBinaryVersion = app.binaryVersion))
+        // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
+        guarded(log, "store") { store.initialize() }
+        val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
+        OtaRuntime(config, BootCoordinator(store, watchdog), app.isDebugBuild, log)
+      }
+
+    private inline fun <T> guarded(
+      log: (String) -> Unit,
+      what: String,
+      block: () -> T,
+    ): T? =
+      try {
+        block()
+      } catch (e: Exception) {
+        log("OTA $what failed: ${e.message}")
+        null
+      } catch (e: LinkageError) {
+        log("OTA $what failed: $e")
+        null
+      }
+  }
+}

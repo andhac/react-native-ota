@@ -13,6 +13,7 @@ Design contracts for implementation. MS0 (monorepo scaffold) is in progress; OTA
 | [../packages/client/docs/ROLLBACK_ENGINE.md](../packages/client/docs/ROLLBACK_ENGINE.md) | Rollback Engine: Store pointer flips after watchdog |
 | [../packages/client/docs/BUNDLE_VERIFIER.md](../packages/client/docs/BUNDLE_VERIFIER.md) | M5 Bundle Verifier: SHA-256 + Ed25519, fail-closed validation |
 | [../packages/client/docs/INSTALLER.md](../packages/client/docs/INSTALLER.md) | M3 installer: verify, download, unpack and stage one release |
+| [../packages/client/docs/RUNTIME.md](../packages/client/docs/RUNTIME.md) | Native configuration, the per-process objects and the launch helpers |
 | [internals/android-bundle-loading.md](internals/android-bundle-loading.md) | Verified RN 0.82 Android boot/bundle-loading chain, interception points P1–P7, hard rules |
 | [internals/ios-bundle-loading.md](internals/ios-bundle-loading.md) | Verified RN 0.82 iOS boot/bundle-loading chain, interception points I1–I8, cross-platform resolver contract |
 

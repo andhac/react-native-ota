@@ -1,0 +1,71 @@
+import Foundation
+
+/// What the platform knows about the app; gathered by the framework glue.
+struct OtaEnvironment {
+  var otaDirectory: URL
+  /// Version and build number: any new store binary must change it.
+  var binaryVersion: String
+  var isDebugBuild: Bool
+  var settings: [String: Any]
+}
+
+/// The OTA objects of one process. The host's launch code and, later, the native module share it;
+/// a second coordinator over the same directory would not share its lock. Mirrors `OtaRuntime.kt`.
+final class OtaRuntime: @unchecked Sendable {
+  let config: InstallerConfig
+  let coordinator: BootCoordinator
+  private let isDebugBuild: Bool
+  private let lock = NSLock()
+  private var created: OtaInstaller?
+
+  private init(config: InstallerConfig, coordinator: BootCoordinator, isDebugBuild: Bool) {
+    self.config = config
+    self.coordinator = coordinator
+    self.isDebugBuild = isDebugBuild
+  }
+
+  /// Created on first use, which also cleans up after interrupted installs.
+  var installer: OtaInstaller {
+    lock.lock()
+    defer { lock.unlock() }
+    if let created { return created }
+    let installer = OtaInstaller(coordinator: coordinator, config: config)
+    created = installer
+    return installer
+  }
+
+  /// Nil when OTA cannot run safely; the app then uses its own bundle.
+  static func create(environment: () throws -> OtaEnvironment, log: (String) -> Void) -> OtaRuntime? {
+    do {
+      let app = try environment()
+      if app.binaryVersion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        throw OtaSettings.Invalid("the binary version is unknown")
+      }
+      let config = try OtaSettings.parse(app.settings, isDebugBuild: app.isDebugBuild)
+      let store = BundleStore(
+        config: BundleStoreConfig(otaDirectory: app.otaDirectory, installedBinaryVersion: app.binaryVersion)
+      )
+      // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
+      do { try store.initialize() } catch { log("OTA store failed: \(error)") }
+      let watchdog = BootWatchdog(config: BootWatchdogConfig(otaDirectory: app.otaDirectory))
+      return OtaRuntime(
+        config: config,
+        coordinator: BootCoordinator(store: store, watchdog: watchdog),
+        isDebugBuild: app.isDebugBuild
+      )
+    } catch {
+      log("OTA set-up failed: \(error)")
+      return nil
+    }
+  }
+
+  /// The downloaded bundle to load, or nil for the one in the app. Records a boot attempt, so call
+  /// it once for each JavaScript instance that will load the answer.
+  func launchBundleURL() -> URL? {
+    // Debug builds load from Metro, and a notifyAppReady from there must not confirm a slot.
+    if isDebugBuild { return nil }
+    let resolution = coordinator.prepareLaunch()
+    guard resolution.source == .ota, let path = resolution.bundlePath else { return nil }
+    return URL(fileURLWithPath: path, isDirectory: false)
+  }
+}

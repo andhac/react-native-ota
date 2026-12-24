@@ -22,7 +22,8 @@ Sources:
 | `packageUrl` | Where to download `package.zip` |
 
 `InstallerConfig` **comes from the app's native build configuration, never from JavaScript.**
-JavaScript can itself be an OTA bundle, so it must not choose what is trusted.
+JavaScript can itself be an OTA bundle, so it must not choose what is trusted. In an app the
+[Runtime](RUNTIME.md) reads it and creates the installer.
 
 | Field | Default |
 |---|---|
@@ -32,6 +33,7 @@ JavaScript can itself be an OTA bundle, so it must not choose what is trusted.
 | `maxExtractedSize` | 512 MiB |
 | `freeSpaceReserve` | 50 MiB |
 | `allowInsecureHttp` | `false`; development and tests only |
+| `insecureHttpLoopbackOnly` | `true`; plain HTTP, if allowed, only to the device itself |
 | `minimumSequence` | none; the lowest sequence this binary accepts (equal is allowed) |
 
 ## Host contract
@@ -171,8 +173,7 @@ Slots and `state.json` belong to one installation. A backup restored on another 
 bring them.
 
 - **iOS:** the installer marks the OTA directory as excluded from backup.
-- **Android:** the library does not choose the directory yet. The host must use
-  `File(context.noBackupFilesDir, "ota")` for the store, watchdog and installer.
+- **Android:** the [Runtime](RUNTIME.md) uses `File(context.noBackupFilesDir, "ota")`.
 
 ## Limits
 

@@ -72,7 +72,10 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 
 ---
 
-## Public API (sync)
+## API (sync)
+
+`beginBoot`, `markBootSuccessful`, `beginRollback` and `reset` are internal to the library: they
+are called under the Boot Coordinator's lock.
 
 | Method | Behavior |
 |---|---|

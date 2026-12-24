@@ -18,6 +18,9 @@ public final class BootCoordinator: @unchecked Sendable {
   /// OTA slot handed to the host by the latest ``prepareLaunch()``; nil for the embedded bundle.
   private var launchedSlot: String?
 
+  /// The OTA slot this process is running, or nil for the embedded bundle.
+  var launchedSlotId: String? { withLock { launchedSlot } }
+
   /// Every slot handed to the host in this process. An earlier instance may still be reading one.
   private var launchedSlots = Set<String>()
 

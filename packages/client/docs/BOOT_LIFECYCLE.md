@@ -1,7 +1,7 @@
 # Boot Lifecycle — Design Notes
 
 > Connects the Bundle Store, Resolver, Watchdog and Rollback Engine for one launch.  
-> No React Native host hooks or TurboModule yet: nothing calls this in a running app.
+> No TurboModule yet: nothing calls this in a running app.
 
 Sources:
 
@@ -11,6 +11,8 @@ Sources:
 ---
 
 ## Host contract
+
+Apps do not do this themselves: the [Runtime](RUNTIME.md) keeps this contract.
 
 1. Call `prepareLaunch()` once for every JavaScript instance (cold start and reload), before
    loading the bundle. Load the returned path, or the embedded bundle.

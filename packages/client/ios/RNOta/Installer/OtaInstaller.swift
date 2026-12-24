@@ -59,6 +59,7 @@ public final class OtaInstaller: @unchecked Sendable {
           DownloadConfig(
             otaDirectory: otaDir,
             allowInsecureHttp: config.allowInsecureHttp,
+            insecureHttpLoopbackOnly: config.insecureHttpLoopbackOnly,
             maxPackageSize: config.maxPackageSize,
             freeSpaceReserve: config.freeSpaceReserve,
             freeSpace: freeSpace,

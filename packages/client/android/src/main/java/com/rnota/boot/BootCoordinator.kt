@@ -38,6 +38,10 @@ class BootCoordinator(
   /** Every slot handed to the host in this process. An earlier instance may still be reading one. */
   private val launchedSlots = mutableSetOf<String>()
 
+  /** The OTA slot this process is running, or null for the embedded bundle. */
+  internal val launchedSlotId: String?
+    get() = lock.withLock { launchedSlot }
+
   /** Cancels the install that is running, if any. */
   private var installCancellation: DownloadCancellation? = null
 

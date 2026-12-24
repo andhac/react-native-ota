@@ -28,6 +28,8 @@ public struct DownloadConfig: Sendable {
   public var idleTimeoutMillis: Int
   /// Permits `http://`. For local development and tests only.
   public var allowInsecureHttp: Bool
+  /// Narrows ``allowInsecureHttp`` to the device itself.
+  public var insecureHttpLoopbackOnly: Bool
   /// Largest ``DownloadRequest/expectedSize`` accepted.
   public var maxPackageSize: Int64
   /// Bytes that must stay free beyond what a request still has to write.
@@ -46,6 +48,7 @@ public struct DownloadConfig: Sendable {
     maxBackoffMillis: Int = 30_000,
     idleTimeoutMillis: Int = 30_000,
     allowInsecureHttp: Bool = false,
+    insecureHttpLoopbackOnly: Bool = false,
     maxPackageSize: Int64 = 200 * 1024 * 1024,
     freeSpaceReserve: Int64 = 50 * 1024 * 1024,
     freeSpace: @escaping @Sendable (URL) -> Int64? = { FreeSpace.usableBytes(at: $0) },
@@ -64,6 +67,7 @@ public struct DownloadConfig: Sendable {
     self.maxBackoffMillis = maxBackoffMillis
     self.idleTimeoutMillis = idleTimeoutMillis
     self.allowInsecureHttp = allowInsecureHttp
+    self.insecureHttpLoopbackOnly = insecureHttpLoopbackOnly
     self.maxPackageSize = maxPackageSize
     self.freeSpaceReserve = freeSpaceReserve
     self.freeSpace = freeSpace

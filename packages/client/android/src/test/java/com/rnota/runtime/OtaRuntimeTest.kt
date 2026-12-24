@@ -1,0 +1,230 @@
+package com.rnota.runtime
+
+import com.rnota.installer.InstallerConfig
+import com.rnota.store.BundleStore
+import com.rnota.store.BundleStoreConfig
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class OtaRuntimeTest {
+  @get:Rule val tmp = TemporaryFolder()
+
+  private lateinit var otaDir: File
+  private val log = mutableListOf<String>()
+
+  @Before
+  fun setUp() {
+    otaDir = File(tmp.root, "ota")
+  }
+
+  // region settings
+
+  @Test
+  fun settings_takeDefaultsForWhatIsNotSet() {
+    val config = parse(settings())
+
+    assertArrayEquals(ByteArray(32) { 0xab.toByte() }, config.trustedPublicKeys.single())
+    assertEquals("1.0.0", config.runtimeVersion)
+    val defaults = InstallerConfig(config.trustedPublicKeys, "1.0.0")
+    assertEquals(defaults.maxPackageSize, config.maxPackageSize)
+    assertEquals(defaults.maxExtractedSize, config.maxExtractedSize)
+    assertEquals(defaults.freeSpaceReserve, config.freeSpaceReserve)
+    assertNull(config.minimumSequence)
+    assertFalse(config.allowInsecureHttp)
+    assertTrue(config.insecureHttpLoopbackOnly)
+  }
+
+  @Test
+  fun settings_readEveryValue() {
+    val config =
+      parse(
+        settings(
+          OtaSettings.PUBLIC_KEYS to "${"AB".repeat(32)} , ${"01".repeat(32)}",
+          OtaSettings.MAX_PACKAGE_SIZE_MIB to 10,
+          OtaSettings.MAX_EXTRACTED_SIZE_MIB to "20",
+          OtaSettings.FREE_SPACE_RESERVE_MIB to 0,
+          OtaSettings.MINIMUM_SEQUENCE to "9007199254740991",
+          OtaSettings.ALLOW_INSECURE_HTTP to "true",
+        ),
+        isDebugBuild = true,
+      )
+
+    assertEquals(2, config.trustedPublicKeys.size)
+    assertArrayEquals(ByteArray(32) { 1 }, config.trustedPublicKeys[1])
+    assertEquals(10L * 1024 * 1024, config.maxPackageSize)
+    assertEquals(20L * 1024 * 1024, config.maxExtractedSize)
+    assertEquals(0L, config.freeSpaceReserve)
+    assertEquals(9007199254740991L, config.minimumSequence)
+    assertTrue(config.allowInsecureHttp)
+    assertFalse(config.insecureHttpLoopbackOnly)
+  }
+
+  @Test
+  fun settings_anyWrongValueRejectsThemAll() {
+    val wrong: List<Pair<String, Any?>> =
+      listOf(
+        OtaSettings.PUBLIC_KEYS to null,
+        OtaSettings.PUBLIC_KEYS to "",
+        OtaSettings.PUBLIC_KEYS to "ab".repeat(31),
+        OtaSettings.PUBLIC_KEYS to "zz".repeat(32),
+        OtaSettings.PUBLIC_KEYS to "${"ab".repeat(32)},",
+        OtaSettings.RUNTIME_VERSION to null,
+        OtaSettings.RUNTIME_VERSION to " ",
+        // What the Android manifest makes of the literal "1.0".
+        OtaSettings.RUNTIME_VERSION to 1.0f,
+        OtaSettings.MAX_PACKAGE_SIZE_MIB to 0,
+        OtaSettings.MAX_PACKAGE_SIZE_MIB to -1,
+        OtaSettings.MAX_PACKAGE_SIZE_MIB to 1.5f,
+        OtaSettings.MAX_PACKAGE_SIZE_MIB to "1e3",
+        OtaSettings.MAX_EXTRACTED_SIZE_MIB to 2_000_000,
+        OtaSettings.FREE_SPACE_RESERVE_MIB to true,
+        OtaSettings.MINIMUM_SEQUENCE to 0,
+        OtaSettings.MINIMUM_SEQUENCE to "9007199254740992",
+        OtaSettings.ALLOW_INSECURE_HTTP to "yes",
+        OtaSettings.ALLOW_INSECURE_HTTP to 1,
+      )
+
+    for ((key, value) in wrong) {
+      val values = settings(key to value)
+      val result = runCatching { parse(values) }
+      assertTrue("$key = $value", result.exceptionOrNull() is IllegalArgumentException)
+      assertNull("$key = $value", runtime(values = values))
+    }
+  }
+
+  // endregion
+  // region launch
+
+  @Test
+  fun launch_withNothingDownloaded_usesTheAppBundle() {
+    assertNull(runtime()!!.launchBundlePath())
+    assertEquals(emptyList<String>(), log)
+  }
+
+  @Test
+  fun launch_returnsAStagedReleaseAndCountsTheAttempt() {
+    stage("rel-a", 1)
+    val runtime = runtime()!!
+
+    val path = runtime.launchBundlePath()
+
+    assertEquals(File(otaDir, "slots/rel-a/bundle.hbc").absolutePath, path)
+    assertEquals("rel-a", runtime.coordinator.launchedSlotId)
+    assertTrue(runtime.coordinator.notifyAppReady())
+    assertEquals(path, runtime().let { it!!.launchBundlePath() })
+  }
+
+  @Test
+  fun launch_oncePerProcess_countsOneAttempt() {
+    stage("rel-a", 1)
+    val first = runtime()!!
+    repeat(5) { assertNotNull(first.processBundlePath) }
+    // Five attempts would have rolled it back.
+    assertNotNull(runtime()!!.processBundlePath)
+  }
+
+  @Test
+  fun launch_givesUpOnAReleaseThatNeverBecomesReady() {
+    stage("rel-a", 1)
+
+    assertNotNull(runtime()!!.launchBundlePath())
+    assertNotNull(runtime()!!.launchBundlePath())
+    assertNull(runtime()!!.launchBundlePath())
+  }
+
+  @Test
+  fun launch_afterANewStoreBinary_usesTheAppBundle() {
+    stage("rel-a", 1)
+    assertNotNull(runtime()!!.launchBundlePath())
+
+    val updated = runtime(binaryVersion = "1.0+2")!!
+
+    assertNull(updated.launchBundlePath())
+    assertNull(updated.coordinator.launchedSlotId)
+  }
+
+  @Test
+  fun launch_inADebugBuild_touchesNothing() {
+    stage("rel-a", 1)
+    val state = File(otaDir, "state.json").readText()
+    val boot = File(otaDir, "boot.json").readText()
+
+    val runtime = runtime(isDebugBuild = true)!!
+
+    assertNull(runtime.launchBundlePath())
+    assertNull(runtime.processBundlePath)
+    assertFalse(runtime.coordinator.notifyAppReady())
+    assertEquals(state, File(otaDir, "state.json").readText())
+    assertEquals(boot, File(otaDir, "boot.json").readText())
+  }
+
+  @Test
+  fun create_neverThrows() {
+    val failures =
+      listOf<() -> OtaEnvironment>(
+        { throw IllegalStateException("no package info") },
+        { throw NoSuchMethodError("not on this Android version") },
+        { environment(binaryVersion = " ") },
+      )
+
+    for (failure in failures) {
+      assertNull(OtaRuntime.create(failure) { log.add(it) })
+    }
+    assertEquals(failures.size, log.size)
+  }
+
+  @Test
+  fun launch_withAnUnusableDirectory_usesTheAppBundle() {
+    otaDir.writeText("a file where the directory should be")
+
+    assertNull(runtime()!!.launchBundlePath())
+    assertTrue(log.isNotEmpty())
+  }
+
+  // endregion
+  // region helpers
+
+  private fun settings(vararg changes: Pair<String, Any?>): Map<String, Any?> =
+    mapOf<String, Any?>(
+      OtaSettings.PUBLIC_KEYS to "ab".repeat(32),
+      OtaSettings.RUNTIME_VERSION to "1.0.0",
+    ) + changes
+
+  private fun parse(
+    values: Map<String, Any?>,
+    isDebugBuild: Boolean = false,
+  ) = OtaSettings.parse(values, isDebugBuild)
+
+  private fun environment(
+    binaryVersion: String = "1.0+1",
+    isDebugBuild: Boolean = false,
+    values: Map<String, Any?> = settings(),
+  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values)
+
+  private fun runtime(
+    binaryVersion: String = "1.0+1",
+    isDebugBuild: Boolean = false,
+    values: Map<String, Any?> = settings(),
+  ) = OtaRuntime.create({ environment(binaryVersion, isDebugBuild, values) }) { log.add(it) }
+
+  private fun stage(
+    id: String,
+    sequence: Long,
+  ) {
+    val store = BundleStore(BundleStoreConfig(otaDirectory = otaDir, installedBinaryVersion = "1.0+1"))
+    store.initialize()
+    File(store.createSlot(id).directory, "bundle.hbc").writeText("bundle $id")
+    store.stagePendingRelease(id, sequence, "0".repeat(64))
+  }
+
+  // endregion
+}
