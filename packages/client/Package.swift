@@ -15,7 +15,9 @@ let package = Package(
       path: "ios/RNOta",
       exclude: [
         "RNOta.swift",
-      ]
+      ],
+      // The archive extractor inflates with the system zlib.
+      linkerSettings: [.linkedLibrary("z")]
     ),
     .testTarget(
       name: "RNOtaStoreTests",

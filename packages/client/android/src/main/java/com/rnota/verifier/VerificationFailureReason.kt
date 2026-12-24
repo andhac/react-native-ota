@@ -23,5 +23,7 @@ enum class VerificationFailureReason {
   PATH_UNSAFE,
   /** manifest.bundle.file is missing, redirects, or not bundle.hbc. */
   BUNDLE_FILENAME_MISMATCH,
+  /** The signed releaseId is not the release being installed. */
+  RELEASE_MISMATCH,
   INTERNAL_ERROR,
 }

@@ -44,10 +44,21 @@ final class VerifierHardeningTests: XCTestCase {
     XCTAssertEqual(verifySlot().reason, .manifestInvalid)
   }
 
-  func testRuntimeVersionMissingRejectsWhenRunningVersionIsKnown() throws {
+  func testRuntimeVersionMissingRejects() throws {
     try writeSigned(manifest(runtime: ""))
-    XCTAssertEqual(verifySlot().reason, .runtimeMismatch)
-    XCTAssertEqual(verifySlot(running: nil).reason, VerificationFailureReason.none)
+    XCTAssertEqual(verifySlot().reason, .manifestInvalid)
+    XCTAssertEqual(verifySlot(running: nil).reason, .manifestInvalid)
+  }
+
+  func testFileSizeDifferingFromTheSignedSizeRejects() throws {
+    try makeDirectory(slot.appendingPathComponent("assets"))
+    try assetBytes.write(to: slot.appendingPathComponent("assets/icon.png"))
+    try writeSigned(manifest(assets: asset("assets/icon.png", size: assetBytes.count + 1)))
+    XCTAssertEqual(verifySlot().reason, .sizeMismatch)
+
+    try writeSigned(manifest())
+    try (bundleBytes + Data("x".utf8)).write(to: slot.appendingPathComponent("bundle.hbc"))
+    XCTAssertEqual(verifySlot().reason, .sizeMismatch)
   }
 
   func testBundleHashWithSurroundingWhitespaceRejects() throws {
@@ -182,12 +193,15 @@ final class VerifierHardeningTests: XCTestCase {
     assets: String = ""
   ) -> String {
     "{\"schemaVersion\":\(schemaVersion),\(runtime)"
-      + "\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"\(bundleHash ?? sha256(bundleBytes))\"},"
+      + "\"releaseId\":\"rel-1\",\"sequence\":1,"
+      + "\"package\":{\"size\":1,\"sha256\":\"\(sha256(bundleBytes))\"},"
+      + "\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"\(bundleHash ?? sha256(bundleBytes))\","
+      + "\"size\":\(bundleBytes.count)},"
       + "\"assets\":[\(assets)]}"
   }
 
-  private func asset(_ jsonPath: String) -> String {
-    "{\"path\":\"\(jsonPath)\",\"sha256\":\"\(sha256(assetBytes))\"}"
+  private func asset(_ jsonPath: String, size: Int? = nil) -> String {
+    "{\"path\":\"\(jsonPath)\",\"sha256\":\"\(sha256(assetBytes))\",\"size\":\(size ?? assetBytes.count)}"
   }
 
   /// Signs the canonical form. Manifests that do not parse get a dummy signature.

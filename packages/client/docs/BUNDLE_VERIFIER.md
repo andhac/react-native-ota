@@ -46,7 +46,9 @@ Manifest parse + bundle.file      → MANIFEST_* / BUNDLE_FILENAME_MISMATCH
   ↓
 Ed25519 over canonical JSON       → SIGNATURE_*
   ↓
-runtimeVersion (if running set)?  → RUNTIME_MISMATCH (also when the manifest has none)
+runtimeVersion (if running set)?  → RUNTIME_MISMATCH
+  ↓
+Signed bundle size                → SIZE_MISMATCH
   ↓
 SHA-256 hash                      → HASH_MISMATCH / MALFORMED_HASH
   ↓
@@ -86,9 +88,13 @@ VERIFIED
 
 ### Asset paths
 
-A manifest asset path must be a canonical `/`-separated relative path, otherwise `PATH_UNSAFE`.
-Rejected: empty paths, `.` or `..` segments, empty segments (so leading, trailing and doubled
-slashes), backslashes and NUL. Names that merely contain two dots (`image..old.png`) are valid.
+A manifest asset path must be a canonical `/`-separated relative path under `assets/`, otherwise
+`PATH_UNSAFE`. Rejected: empty paths, `.` or `..` segments, empty segments (so leading, trailing
+and doubled slashes), backslashes and NUL. Names that merely contain two dots (`image..old.png`)
+are valid.
+
+No two assets may have names that differ only in case or Unicode form, and no asset may be both a
+file and a directory of another; either is `MANIFEST_INVALID`.
 
 ### Residual limitations (time of check / time of use)
 
@@ -103,6 +109,38 @@ paths for 30 seconds, so `SafeFiles.canonicalFile` empties that cache before eve
 
 The store lives in app-private storage, so such a process already runs with the app's
 privileges; the verifier does not defend against it. Callers must not write to a slot after verifying it.
+
+---
+
+## Manifest fields
+
+The signature covers the whole manifest, including fields this version does not know.
+`schemaVersion` is `1`. A manifest without every required field is `MANIFEST_INVALID`, so
+manifests in the earlier format, without `releaseId`, `sequence`, `package` or sizes, are rejected.
+
+| Field | Required | Value |
+|-------|----------|-------|
+| `schemaVersion` | yes | the number `1` |
+| `releaseId` | yes | `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`; also the slot name |
+| `sequence` | yes | publishing order, higher is newer |
+| `runtimeVersion` | yes | non-empty string |
+| `package.size`, `package.sha256` | yes | the whole download |
+| `bundle.file`, `bundle.sha256`, `bundle.size` | yes | `bundle.file` is `bundle.hbc` |
+| `assets[]` with `path`, `sha256`, `size` | no | see Asset paths |
+
+`sequence` and every size are integers from 1 to 2^53 − 1, written without a sign, fraction or
+leading zero, so Kotlin, Swift and JavaScript read the same value. The sizes of the bundle and
+assets together must not exceed that either. A manifest is at most 4 MiB.
+
+The verifier does not yet compare `sequence` with what was installed before; that belongs to the
+installer.
+
+### Before downloading
+
+`verifyManifest(manifestBytes, signatureBase64, trustedPublicKeys, expectedReleaseId,
+runtimeVersion)` checks structure, signature, `releaseId` (`RELEASE_MISMATCH`) and
+`runtimeVersion`, in that order, without touching disk. Nothing should be downloaded or unpacked
+unless it succeeds.
 
 ---
 
@@ -167,6 +205,8 @@ round-trip numbers through `Number`.
 Golden vectors in `packages/protocol/fixtures/canonical-json/` (valid input with expected bytes,
 and inputs that must be rejected) and a signed slot in `packages/protocol/fixtures/signed-slot/`
 are run by both the Android and the Swift tests. Publisher tooling must run them too.
+The slot is signed with a published RFC 8032 test key, which no app may trust. After editing its
+manifest, run `node packages/protocol/fixtures/sign-slot.mjs`.
 
 On-disk `manifest.json` may be pretty-printed; verification uses the canonical payload only.
 

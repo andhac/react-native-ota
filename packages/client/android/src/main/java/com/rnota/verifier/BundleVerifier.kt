@@ -114,6 +114,44 @@ class BundleVerifier(
   }
 
   /**
+   * Verifies a manifest and its detached signature before anything is downloaded.
+   *
+   * [runtimeVersion] is the running binary's, and [expectedReleaseId] the release being installed.
+   */
+  internal fun verifyManifest(
+    manifestBytes: ByteArray,
+    signatureBase64: String?,
+    trustedPublicKeys: List<ByteArray>,
+    expectedReleaseId: String,
+    runtimeVersion: String,
+  ): ManifestVerification {
+    val manifest =
+      when (val parsed = ManifestCodec.parse(manifestBytes)) {
+        is ManifestParseResult.Ok -> parsed.manifest
+        is ManifestParseResult.Err -> return ManifestVerification.Rejected(parsed.reason, parsed.message)
+      }
+
+    val encoded = signatureBase64?.trim { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
+    if (trustedPublicKeys.isEmpty() || encoded.isNullOrEmpty()) {
+      return ManifestVerification.Rejected(VerificationFailureReason.SIGNATURE_MISSING)
+    }
+    val signature =
+      Ed25519Verifier.decodeBase64Signature(encoded)
+        ?: return ManifestVerification.Rejected(VerificationFailureReason.MALFORMED_SIGNATURE)
+    if (!verifySignatureWithAnyKey(manifest.signingPayloadBytes, signature, trustedPublicKeys)) {
+      return ManifestVerification.Rejected(VerificationFailureReason.SIGNATURE_INVALID)
+    }
+
+    if (manifest.releaseId != expectedReleaseId) {
+      return ManifestVerification.Rejected(VerificationFailureReason.RELEASE_MISMATCH)
+    }
+    if (manifest.runtimeVersion != runtimeVersion) {
+      return ManifestVerification.Rejected(VerificationFailureReason.RUNTIME_MISMATCH)
+    }
+    return ManifestVerification.Verified(manifest)
+  }
+
+  /**
    * Verifies an extracted slot directory: manifest signature, bundle hash, and asset hashes.
    *
    * Does not mutate [state.json] or mark the slot verified — orchestration is M3's job.
@@ -211,6 +249,7 @@ class BundleVerifier(
           bundleFile = bundleFile,
           expectedSha256Hex = manifest.bundleSha256Hex,
           allowedRoot = slot,
+          expectedSizeBytes = manifest.bundleSizeBytes,
         ),
       )
     if (!bundleResult.isVerified) {
@@ -232,6 +271,7 @@ class BundleVerifier(
             bundleFile = assetFile,
             expectedSha256Hex = asset.sha256Hex,
             allowedRoot = slot,
+            expectedSizeBytes = asset.sizeBytes,
           ),
         )
       if (!assetResult.isVerified) {
@@ -314,6 +354,15 @@ class BundleVerifier(
         actualSha256Hex = manifest.bundleSha256Hex,
         bundleSizeBytes = sizeBytes,
         message = "Expected hash does not match signed manifest bundle hash",
+      )
+    }
+
+    if (sizeBytes != manifest.bundleSizeBytes) {
+      return VerificationResult.rejected(
+        reason = VerificationFailureReason.SIZE_MISMATCH,
+        expectedSha256Hex = expectedHash,
+        bundleSizeBytes = sizeBytes,
+        message = "Bundle size does not match the signed manifest",
       )
     }
 

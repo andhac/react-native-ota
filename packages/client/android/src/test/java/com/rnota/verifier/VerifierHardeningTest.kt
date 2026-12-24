@@ -54,10 +54,22 @@ class VerifierHardeningTest {
   }
 
   @Test
-  fun runtimeVersion_missing_rejectsWhenRunningVersionIsKnown() {
+  fun runtimeVersion_missing_rejects() {
     writeSigned(manifest(runtime = ""))
-    assertEquals(VerificationFailureReason.RUNTIME_MISMATCH, verifySlot(running = "1.0.0").reason)
-    assertEquals(VerificationFailureReason.NONE, verifySlot(running = null).reason)
+    assertEquals(VerificationFailureReason.MANIFEST_INVALID, verifySlot(running = "1.0.0").reason)
+    assertEquals(VerificationFailureReason.MANIFEST_INVALID, verifySlot(running = null).reason)
+  }
+
+  @Test
+  fun fileSize_differingFromTheSignedSize_rejects() {
+    File(slot, "assets").mkdirs()
+    File(slot, "assets/icon.png").writeBytes(assetBytes)
+    writeSigned(manifest(assets = asset("assets/icon.png", size = assetBytes.size + 1)))
+    assertEquals(VerificationFailureReason.SIZE_MISMATCH, verifySlot().reason)
+
+    writeSigned(manifest())
+    File(slot, "bundle.hbc").appendText("x")
+    assertEquals(VerificationFailureReason.SIZE_MISMATCH, verifySlot().reason)
   }
 
   @Test
@@ -200,9 +212,14 @@ class VerifierHardeningTest {
     assets: String = "",
   ): String =
     "{\"schemaVersion\":$schemaVersion,$runtime" +
-      "\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"$bundleHash\"},\"assets\":[$assets]}"
+      "\"releaseId\":\"rel-1\",\"sequence\":1,\"package\":{\"size\":1,\"sha256\":\"${sha256(bundleBytes)}\"}," +
+      "\"bundle\":{\"file\":\"bundle.hbc\",\"sha256\":\"$bundleHash\",\"size\":${bundleBytes.size}}," +
+      "\"assets\":[$assets]}"
 
-  private fun asset(jsonPath: String): String = "{\"path\":\"$jsonPath\",\"sha256\":\"${sha256(assetBytes)}\"}"
+  private fun asset(
+    jsonPath: String,
+    size: Int = assetBytes.size,
+  ): String = "{\"path\":\"$jsonPath\",\"sha256\":\"${sha256(assetBytes)}\",\"size\":$size}"
 
   /** Signs the canonical form. Manifests that do not parse get a dummy signature. */
   private fun writeSigned(manifest: String) {
