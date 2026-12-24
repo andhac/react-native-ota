@@ -17,6 +17,10 @@ internal class OtaEnvironment(
   val binaryVersion: String,
   val isDebugBuild: Boolean,
   val settings: Map<String, Any?>,
+  /** This process, or null when the platform would not say. */
+  val processName: String?,
+  /** The app's main process: the package name, unless the app renamed it. */
+  val mainProcessName: String,
 )
 
 /**
@@ -55,6 +59,12 @@ internal class OtaRuntime private constructor(
     ): OtaRuntime? =
       guarded(log, "set-up") {
         val app = environment()
+        // Only one process may write: the locks do not reach another one, and a launch there counts
+        // an attempt that nothing confirms. An unknown name counts as another process, because a
+        // missed update can be installed later and a good release rolled back cannot.
+        require(app.processName == app.mainProcessName) {
+          "OTA runs only in the main process, not in ${app.processName ?: "one with no known name"}"
+        }
         require(app.binaryVersion.isNotBlank()) { "the binary version is unknown" }
         val config = OtaSettings.parse(app.settings, app.isDebugBuild)
         val store = BundleStore(BundleStoreConfig(app.otaDirectory, installedBinaryVersion = app.binaryVersion))

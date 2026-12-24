@@ -168,6 +168,24 @@ class OtaRuntimeTest {
   }
 
   @Test
+  fun otherProcesses_getTheAppBundleAndTouchNothing() {
+    for (name in listOf("com.example:push", "com.example.other", "", null)) {
+      assertNull(name, OtaRuntime.create({ environment(processName = name) }) { log.add(it) })
+      assertFalse(name, otaDir.exists())
+    }
+  }
+
+  @Test
+  fun aRenamedMainProcess_runsOta() {
+    stage("rel-a", 1)
+
+    val runtime =
+      OtaRuntime.create({ environment(processName = "com.example:ui", mainProcessName = "com.example:ui") }) {}
+
+    assertNotNull(runtime!!.launchBundlePath())
+  }
+
+  @Test
   fun create_neverThrows() {
     val failures =
       listOf<() -> OtaEnvironment>(
@@ -208,7 +226,9 @@ class OtaRuntimeTest {
     binaryVersion: String = "1.0+1",
     isDebugBuild: Boolean = false,
     values: Map<String, Any?> = settings(),
-  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values)
+    processName: String? = "com.example",
+    mainProcessName: String = "com.example",
+  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values, processName, mainProcessName)
 
   private fun runtime(
     binaryVersion: String = "1.0+1",

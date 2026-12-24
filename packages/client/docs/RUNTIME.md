@@ -48,6 +48,13 @@ override func bundleURL() -> URL? {
 | OTA directory | `noBackupFilesDir/ota` | `Application Support/ota`, excluded from backup |
 | Debug build | debuggable flag | `DEBUG` compile condition |
 
+**Android processes.** OTA runs only in the app's main process (`applicationInfo.processName`, so a
+renamed one counts). Every process an app declares with `android:process` runs
+`Application.onCreate`, but the coordinator's locks reach only its own process, and a launch there
+would count an attempt that nothing confirms. Those processes get the app's own bundle, so their
+JavaScript can differ from the main process's. If Android will not give the process name, OTA stays
+off: a missed update can be installed later, a good release rolled back cannot.
+
 A debug build always gets null and records nothing. Android falls back to the given bundle when
 Metro is down, and a `notifyAppReady` from a Metro bundle must not confirm a downloaded one.
 
