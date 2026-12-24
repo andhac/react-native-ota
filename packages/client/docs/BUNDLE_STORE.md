@@ -69,6 +69,14 @@ On `initialize()` / `loadState()`:
 3. Sanitize each pointer: invalid slot-id → `null`; missing or non-committed slot → `null`.
 4. If anything changed, rewrite `state.json` atomically.
 
+A `state.json` that exists but cannot be read is not treated as corrupt: recovery fails with an
+I/O error and leaves the file alone.
+
+Every change that depends on the current pointers (`setActiveSlot`, `setPendingSlot`,
+`setPreviousSlot`, `deleteSlot`, `garbageCollect`) reads `state.json` again and runs this recovery
+first, so it works on a store that was never loaded and sees writes made by another instance.
+Instances do not share a lock, so two of them must not write at the same time.
+
 Invariant after recovery: every non-null pointer references a committed slot, or the pointer is cleared (embedded bundle remains the ultimate fallback once M1 exists).
 
 Crash injection tests cover: after temp write, after fsync, before rename, after rename.

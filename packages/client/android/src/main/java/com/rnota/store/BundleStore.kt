@@ -85,8 +85,7 @@ class BundleStore(
   fun deleteSlot(slotId: String) =
     lock.withLock {
       requireValidSlotId(slotId)
-      val state = cachedState
-      if (slotId in state.referencedSlotIds()) {
+      if (slotId in reloadLocked().referencedSlotIds()) {
         throw BundleStoreException.SlotInUse(slotId)
       }
       val dir = slotDirectory(slotId)
@@ -122,32 +121,24 @@ class BundleStore(
    */
   fun setActiveSlot(slotId: String?) =
     lock.withLock {
-      val next =
-        when (slotId) {
-          null -> cachedState.copy(activeSlot = null)
-          else -> {
-            requireValidSlotId(slotId)
-            requireCommittedSlot(slotId)
-            cachedState.copy(activeSlot = slotId)
-          }
-        }
-      writeStateLocked(withBinaryVersion(next))
-      cachedState = withBinaryVersion(next)
+      if (slotId != null) {
+        requireValidSlotId(slotId)
+        requireCommittedSlot(slotId)
+      }
+      val next = reloadLocked().copy(activeSlot = slotId)
+      writeStateLocked(next)
+      cachedState = next
     }
 
   fun setPendingSlot(slotId: String?) =
     lock.withLock {
-      val next =
-        when (slotId) {
-          null -> cachedState.copy(pendingSlot = null)
-          else -> {
-            requireValidSlotId(slotId)
-            requireCommittedSlot(slotId)
-            cachedState.copy(pendingSlot = slotId)
-          }
-        }
-      writeStateLocked(withBinaryVersion(next))
-      cachedState = withBinaryVersion(next)
+      if (slotId != null) {
+        requireValidSlotId(slotId)
+        requireCommittedSlot(slotId)
+      }
+      val next = reloadLocked().copy(pendingSlot = slotId)
+      writeStateLocked(next)
+      cachedState = next
     }
 
   fun clearPendingSlot() {
@@ -156,17 +147,13 @@ class BundleStore(
 
   fun setPreviousSlot(slotId: String?) =
     lock.withLock {
-      val next =
-        when (slotId) {
-          null -> cachedState.copy(previousSlot = null)
-          else -> {
-            requireValidSlotId(slotId)
-            requireCommittedSlot(slotId)
-            cachedState.copy(previousSlot = slotId)
-          }
-        }
-      writeStateLocked(withBinaryVersion(next))
-      cachedState = withBinaryVersion(next)
+      if (slotId != null) {
+        requireValidSlotId(slotId)
+        requireCommittedSlot(slotId)
+      }
+      val next = reloadLocked().copy(previousSlot = slotId)
+      writeStateLocked(next)
+      cachedState = next
     }
 
   /**
@@ -175,8 +162,7 @@ class BundleStore(
    */
   fun garbageCollect(): List<String> =
     lock.withLock {
-      ensureLayout()
-      val keep = cachedState.referencedSlotIds()
+      val keep = reloadLocked().referencedSlotIds()
       val deleted = mutableListOf<String>()
       for (name in io.listNames(slotsDir)) {
         if (!OtaStateCodec.isValidSlotId(name)) {
@@ -250,6 +236,17 @@ class BundleStore(
     }
   }
 
+  /**
+   * State to base a change on. Read from disk every time: this instance may never have loaded
+   * it, and another instance may have written since. Trusting the cache could overwrite live
+   * pointers or delete the slots they name.
+   */
+  private fun reloadLocked(): BundleState {
+    ensureLayout()
+    cachedState = readAndRecoverLocked()
+    return cachedState
+  }
+
   private fun discardIncompleteTemp() {
     if (io.exists(stateTempFile)) {
       io.deleteRecursively(stateTempFile)
@@ -261,8 +258,15 @@ class BundleStore(
       if (!io.exists(stateFile) || !io.isFile(stateFile)) {
         null
       } else {
+        // A file that cannot be read is not a corrupt file: resetting it would lose the pointers.
+        val bytes =
+          try {
+            io.readBytes(stateFile)
+          } catch (e: Exception) {
+            throw BundleStoreException.IoFailure("Cannot read state.json", e)
+          }
         try {
-          OtaStateCodec.decode(io.readBytes(stateFile), config.supportedSchemaVersion)
+          OtaStateCodec.decode(bytes, config.supportedSchemaVersion)
         } catch (e: Exception) {
           null
         }
@@ -304,12 +308,6 @@ class BundleStore(
     val bytes = OtaStateCodec.encode(state)
     io.writeAtomic(stateFile, stateTempFile, bytes)
   }
-
-  private fun withBinaryVersion(state: BundleState): BundleState =
-    state.copy(
-      schemaVersion = config.supportedSchemaVersion,
-      installedBinaryVersion = state.installedBinaryVersion ?: config.installedBinaryVersion,
-    )
 
   private fun requireValidSlotId(slotId: String) {
     if (!OtaStateCodec.isValidSlotId(slotId)) {

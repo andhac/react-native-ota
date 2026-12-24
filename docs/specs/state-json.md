@@ -44,6 +44,7 @@
 | Invalid JSON / no schemaVersion | embedded bundle | atomic reset to `EMPTY` |
 | `schemaVersion` > supported | embedded bundle | atomic reset to `EMPTY` (newer state is unusable by an older binary by definition) |
 | Referenced slot missing on disk | embedded bundle | drop the dangling reference, rewrite |
+| File exists but cannot be read | embedded bundle | fail with an I/O error; file left unchanged |
 | Invalid slot-id string | treated as `null` reference | dropped on rewrite |
 
 Both readers converge on the same behavior: **a broken pointer is indistinguishable from no pointer**, and the embedded bundle always boots.

@@ -89,7 +89,7 @@ public final class BundleStore: @unchecked Sendable {
   public func deleteSlot(_ slotId: String) throws {
     try withLock {
       try requireValidSlotId(slotId)
-      if cachedState.referencedSlotIds().contains(slotId) {
+      if try reloadLocked().referencedSlotIds().contains(slotId) {
         throw BundleStoreException.slotInUse(slotId)
       }
       let dir = slotDirectory(slotId)
@@ -125,14 +125,11 @@ public final class BundleStore: @unchecked Sendable {
 
   public func setActiveSlot(_ slotId: String?) throws {
     try withLock {
-      let next: BundleState
       if let slotId {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
-        next = withBinaryVersion(cachedState.withActive(slotId))
-      } else {
-        next = withBinaryVersion(cachedState.withActive(nil))
       }
+      let next = try reloadLocked().withActive(slotId)
       try writeStateLocked(next)
       cachedState = next
     }
@@ -140,14 +137,11 @@ public final class BundleStore: @unchecked Sendable {
 
   public func setPendingSlot(_ slotId: String?) throws {
     try withLock {
-      let next: BundleState
       if let slotId {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
-        next = withBinaryVersion(cachedState.withPending(slotId))
-      } else {
-        next = withBinaryVersion(cachedState.withPending(nil))
       }
+      let next = try reloadLocked().withPending(slotId)
       try writeStateLocked(next)
       cachedState = next
     }
@@ -159,14 +153,11 @@ public final class BundleStore: @unchecked Sendable {
 
   public func setPreviousSlot(_ slotId: String?) throws {
     try withLock {
-      let next: BundleState
       if let slotId {
         try requireValidSlotId(slotId)
         try requireCommittedSlot(slotId)
-        next = withBinaryVersion(cachedState.withPrevious(slotId))
-      } else {
-        next = withBinaryVersion(cachedState.withPrevious(nil))
       }
+      let next = try reloadLocked().withPrevious(slotId)
       try writeStateLocked(next)
       cachedState = next
     }
@@ -175,8 +166,7 @@ public final class BundleStore: @unchecked Sendable {
   @discardableResult
   public func garbageCollect() throws -> [String] {
     try withLock {
-      try ensureLayout()
-      let keep = cachedState.referencedSlotIds()
+      let keep = try reloadLocked().referencedSlotIds()
       var deleted: [String] = []
       for name in try io.listDirectoryNames(slotsDir) {
         if !OtaStateCodec.isValidSlotId(name) {
@@ -250,6 +240,15 @@ public final class BundleStore: @unchecked Sendable {
     }
   }
 
+  /// State to base a change on. Read from disk every time: this instance may never have loaded
+  /// it, and another instance may have written since. Trusting the cache could overwrite live
+  /// pointers or delete the slots they name.
+  private func reloadLocked() throws -> BundleState {
+    try ensureLayout()
+    cachedState = try readAndRecoverLocked()
+    return cachedState
+  }
+
   private func discardIncompleteTemp() throws {
     if io.fileExists(stateTempFile) {
       try? io.removeItem(stateTempFile)
@@ -259,10 +258,14 @@ public final class BundleStore: @unchecked Sendable {
   private func readAndRecoverLocked() throws -> BundleState {
     let loaded: BundleState?
     if io.isFile(stateFile) {
-      loaded = try? OtaStateCodec.decode(
-        bytes: io.readData(from: stateFile),
-        supportedSchemaVersion: config.supportedSchemaVersion
-      )
+      // A file that cannot be read is not a corrupt file: resetting it would lose the pointers.
+      let bytes: Data
+      do {
+        bytes = try io.readData(from: stateFile)
+      } catch {
+        throw BundleStoreException.ioFailure("Cannot read state.json")
+      }
+      loaded = OtaStateCodec.decode(bytes: bytes, supportedSchemaVersion: config.supportedSchemaVersion)
     } else {
       loaded = nil
     }
@@ -309,16 +312,6 @@ public final class BundleStore: @unchecked Sendable {
   private func writeStateLocked(_ state: BundleState) throws {
     let bytes = OtaStateCodec.encode(state)
     try io.writeAtomic(target: stateFile, temporary: stateTempFile, bytes: bytes)
-  }
-
-  private func withBinaryVersion(_ state: BundleState) -> BundleState {
-    BundleState(
-      schemaVersion: config.supportedSchemaVersion,
-      installedBinaryVersion: state.installedBinaryVersion ?? config.installedBinaryVersion,
-      activeSlot: state.activeSlot,
-      pendingSlot: state.pendingSlot,
-      previousSlot: state.previousSlot
-    )
   }
 
   private func requireValidSlotId(_ slotId: String) throws {
