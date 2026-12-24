@@ -1,0 +1,143 @@
+# Manual update tests
+
+The seven checks that the update loop works in a real release build. Set up and build as in the
+[README](README.md) first, run `ota:keys` **before** building, and keep the server running:
+
+```bash
+npm run ota:serve -w react-native-ota-example
+```
+
+All `npm` commands run from the repository root. Below, only the Android ones are written out: for
+iPhone, say `ios` where they say `android`. Labels (`v2`, `v3`, …) and release ids differ from run
+to run.
+
+## Commands used throughout
+
+|               | Android phone                                                | iOS simulator                                                      |
+| ------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Fresh install | `adb install app/build/outputs/apk/release/app-release.apk`  | `xcrun simctl install <udid> <path>/RNOtaExample.app`              |
+| Close         | `adb shell am force-stop com.rnota.example`                  | `xcrun simctl terminate <udid> com.rnota.example`                  |
+| Open          | `adb shell am start -n com.rnota.example/.MainActivity`      | `xcrun simctl launch <udid> com.rnota.example`                     |
+| Reload only   | the **Open** command with `--ez rnota_reload true`, app open | `xcrun simctl spawn <udid> notifyutil -p com.rnota.example.reload` |
+| Remove        | `adb uninstall com.rnota.example`                            | `xcrun simctl uninstall <udid> com.rnota.example`                  |
+
+The APK path is relative to `example/android`. On a phone, also run this once per connection:
+
+```bash
+adb reverse tcp:8787 tcp:8787
+```
+
+"Reopen" below means **Close**, then **Open**. **Reload only** is a hook in the example app: a
+release build has no other way to reload JavaScript.
+
+Some Samsung phones open a newly installed app by themselves on a hidden screen and stop it again.
+Wait about ten seconds after installing.
+
+If the phone has a second user (a work profile or Secure Folder), add `--user 0` to `adb install` and
+`adb uninstall`, so that only your own user is touched.
+
+## 0. Fresh install
+
+Remove the app, install it and open it. It shows **v1** and its picture, `running: embedded`.
+
+## 1. Install an update
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android
+```
+
+**Check**, **Install**: the log shows `DOWNLOADING`, `VERIFYING`, `STAGING`, then `STAGED`, and
+`pending` names the release. Reopen: **v2** and its picture, `notifyAppReady: true`.
+
+## 2. A release that throws at start
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android --throws
+```
+
+**Check**, **Install**. Reopen three times. The first two times the app crashes; the third shows v2
+again. **Check**, **Install**: `ROLLED_BACK_RELEASE`.
+
+## 3. Roll back by hand
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android
+```
+
+**Check**, **Install**, reopen: the new release (v4). **Roll back to previous**, reopen: v2.
+**Roll back to embedded**, reopen: v1. **Check**, **Install** (v4 again): `STALE_RELEASE`.
+
+## 4. Failed installs leave the running release alone
+
+First publish, **Check**, **Install** and reopen, so that a downloaded release is running (v5).
+
+**Bad signature** gives `SIGNATURE_INVALID`:
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android
+```
+
+```bash
+npm run ota:offer -w react-native-ota-example -- latest --bad-signature
+```
+
+**Another runtime version** gives `INCOMPATIBLE_RUNTIME`. Offer it by the id that `publish` prints:
+
+```bash
+npm run ota:publish -w react-native-ota-example -- android --runtime 2.0.0 --label v9
+```
+
+```bash
+npm run ota:offer -w react-native-ota-example -- <that id>
+```
+
+**Server stopped mid-download** gives `NETWORK`:
+
+```bash
+npm run ota:offer -w react-native-ota-example -- latest --bytes-per-second 20000
+```
+
+**Check**, **Install**, and stop the server (Ctrl-C) only once the screen counts downloaded bytes.
+The app retries, then gives up. Start the server and press **Install** again: `STAGED`, and the
+server logs `range=bytes=<n>-` with `-> 206`. A line with `range=-` means nothing was resumed.
+
+**Cancel** gives `CANCELLED`. Reopen, publish again, **Check**, **Install**, then **Cancel** within
+a few seconds. **Install** again: `STAGED`, with `-> 206` in the server log.
+
+Return to full speed, then reopen so that the new release is running:
+
+```bash
+npm run ota:offer -w react-native-ota-example -- latest
+```
+
+## 5. A new app build drops the downloaded release
+
+Raise the build number, install over the app (do not remove it first) and open it. It shows **v1**,
+`running: embedded`, and the new number after `+` in `binary`.
+
+Android: change `versionCode 1` to `2` in `android/app/build.gradle`, build, run
+`adb install -r app/build/outputs/apk/release/app-release.apk`, and undo the change.
+
+iOS: add `CURRENT_PROJECT_VERSION=2` to the `xcodebuild` command in the README, then
+`xcrun simctl install` the result over the app. No file changes.
+
+## 6. Reload after an install
+
+**Check**, **Install**, then **Reload only**.
+
+- **Android** keeps the old bundle and still shows the release as `pending`. Reopen: the new one.
+- **iOS** shows the new release at once, in the same process.
+
+## Looking at logs
+
+Android:
+
+```bash
+adb logcat -s RNOta ReactNativeJS
+```
+
+iOS:
+
+```bash
+xcrun simctl spawn <udid> log show --last 5m --predicate 'eventMessage CONTAINS "RNOta" OR eventMessage CONTAINS "throws on purpose"'
+```

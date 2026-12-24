@@ -1,10 +1,11 @@
 # JavaScript API — Design Notes
 
 > `OtaClient` (M9) and the `RNOta` TurboModule under it.\
-> Tried only in the example app. On an Android phone and on the iOS simulator one update was checked,
-> installed and confirmed with `notifyAppReady`. Rollbacks ran only with nothing to change, on the
-> simulator; cancelling and the failure codes not at all (see [RUNTIME.md](RUNTIME.md)).
-> Do not ship before the device checks.
+> Tried only in the example app, in release builds on one Android phone and on the iOS simulator:
+> check, install with progress, cancel, `notifyAppReady`, both rollbacks, and the results `STAGED`,
+> `ROLLED_BACK_RELEASE`, `STALE_RELEASE`, `SIGNATURE_INVALID`, `INCOMPATIBLE_RUNTIME`, `NETWORK` and
+> `CANCELLED` (`ALREADY_PENDING` on Android only). The other results have run only in unit tests.
+> Do not ship before the checks on an iPhone and older Android (see [RUNTIME.md](RUNTIME.md)).
 
 Needs React Native 0.82 or later with the New Architecture. The app also wires the bundle it loads
 and sets its public key and runtime version: see [RUNTIME.md](RUNTIME.md).
