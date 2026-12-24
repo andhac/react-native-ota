@@ -9,6 +9,7 @@ object OtaPaths {
   const val STATE_FILE_NAME: String = "state.json"
   const val STATE_TEMP_FILE_NAME: String = "state.json.tmp"
   const val BOOT_FILE_NAME: String = "boot.json"
+  const val DOWNLOADS_DIR_NAME: String = "downloads"
   const val SLOTS_DIR_NAME: String = "slots"
   const val BUNDLE_FILE_NAME: String = "bundle.hbc"
   const val MANIFEST_FILE_NAME: String = "manifest.json"

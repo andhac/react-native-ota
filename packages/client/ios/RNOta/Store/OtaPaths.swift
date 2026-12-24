@@ -7,6 +7,7 @@ public enum OtaPaths {
   public static let stateTempFileName = "state.json.tmp"
   public static let bootFileName = "boot.json"
   public static let slotsDirName = "slots"
+  public static let downloadsDirName = "downloads"
   public static let bundleFileName = "bundle.hbc"
   public static let manifestFileName = "manifest.json"
   public static let assetsDirName = "assets"

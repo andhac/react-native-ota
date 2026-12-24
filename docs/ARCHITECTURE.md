@@ -92,6 +92,8 @@ The resolver contract is therefore: **may be called once per process or once per
 ├── state.json            ← THE pointer (schemaVersion, activeSlot, pendingSlot,
 │                            previousSlot, installedBinaryVersion, release memory)
 ├── state.json.tmp        ← write-then-rename staging
+├── downloads/            ← M4's quarantine: everything not yet verified
+│   └── d4e5f6.../        ← one per release id: partial or complete package + resume data
 ├── slots/
 │   ├── a1b2c3.../        ← slot named by release id
 │   │   ├── manifest.json ← signed metadata
@@ -105,7 +107,7 @@ The resolver contract is therefore: **may be called once per process or once per
 - **Inputs:** verified packages from M5; flip/promote/abandon commands from M3/M6.
 - **Outputs:** `state.json` transitions; slot paths; GC events.
 - **Dependencies:** platform FS APIs only. *Deliberately zero knowledge of network or crypto.*
-- **Failure cases:** crash mid-download (partial slot never referenced by pointer → GC'd); crash mid-flip (rename is atomic on APFS and ext4/f2fs — pointer is either old or new, never torn); disk full (abort stage, keep serving active; report `E_DISK_FULL`); user "Clear Data" wipes everything (embedded bundle still boots — by design the store is always disposable).
+- **Failure cases:** crash mid-download (partial package stays in `downloads/`, outside GC's reach, and is resumed or discarded); crash mid-flip (rename is atomic on APFS and ext4/f2fs — pointer is either old or new, never torn); disk full (abort stage, keep serving active; report `E_DISK_FULL`); user "Clear Data" wipes everything (embedded bundle still boots — by design the store is always disposable).
 - **Testing:** crash-injection harness that kills the process at every fsync/rename boundary and asserts invariants (pointer always references a complete slot); concurrent-access tests (two flips racing); disk-full simulation; property test: *any* sequence of operations + crashes leaves a bootable state.
 
 ### M3 — Update Manager (JS orchestrator)
@@ -121,11 +123,11 @@ The resolver contract is therefore: **may be called once per process or once per
 ### M4 — Downloader
 
 - **Purpose:** move bytes from CDN to disk reliably, including when the app is backgrounded.
-- **Responsibilities:** resumable downloads (HTTP Range); background transfer via `WorkManager` (Android) / `URLSession` background configuration (iOS) — this is *why the module is native*, JS timers die with the app; write into a quarantine dir inside the target slot; enforce `Content-Length` vs manifest `packageSize` (reject oversize early — zip-bomb guard); Wi-Fi-only option; exponential backoff.
+- **Responsibilities:** resumable downloads (HTTP Range); background transfer via `WorkManager` (Android) / `URLSession` background configuration (iOS) — this is *why the module is native*, JS timers die with the app; write into the quarantine dir `downloads/<release-id>/`, outside `slots/`, so slot GC cannot remove a resumable download and `slots/` never holds unverified bytes; enforce `Content-Length` vs manifest `packageSize` (reject oversize early — zip-bomb guard); refuse a `packageSize` above the configured maximum, and check free space before each request; Wi-Fi-only option; exponential backoff.
 - **Inputs:** download descriptor from M3 (URL, expected size, expected hash, slot id); connectivity events.
-- **Outputs:** completed file + download metrics; progress events.
+- **Outputs:** completed package in quarantine + download metrics; progress events.
 - **Dependencies:** M2 (destination), platform networking. *Does not verify — that's M5's job; downloader treats bytes as opaque.*
-- **Failure cases:** network flap mid-transfer (→ resume from offset); server sends wrong bytes (→ caught by M5, slot abandoned); background task killed by OS (→ WorkManager/URLSession resume semantics); captive portal returning HTML 200 (→ size/hash mismatch caught, plus content-type sanity check); battery saver deferring work (→ acceptable, updates are not time-critical).
+- **Failure cases:** network flap mid-transfer (→ resume from offset); server sends wrong bytes (→ caught by M5, slot abandoned); background task killed by OS (→ WorkManager/URLSession resume semantics); captive portal returning HTML 200 (→ size/hash mismatch caught, plus content-type sanity check); server ignores `Range` or the file changes between attempts (→ restart from zero, never splice); abandoned downloads (nothing expires them: M3 calls discard/prune, including after a failed verification); battery saver deferring work (→ acceptable, updates are not time-critical).
 - **Testing:** integration tests against a fault-injecting HTTP server (drops, stalls, wrong bytes, wrong length); airplane-mode toggling on device farm; background-kill scenarios; throughput/battery measurement on low-end Android.
 
 ### M5 — Verifier
@@ -134,7 +136,7 @@ The resolver contract is therefore: **may be called once per process or once per
 - **Responsibilities:** verify the **Ed25519 signature** of `manifest.json` against the public key embedded in the binary at build time; verify SHA-256 of `bundle.hbc` and every asset against the signed manifest's hash list (making the manifest a signed Merkle-style root over the whole package); verify `runtimeVersion` and binary-version range against the running binary; safe zip extraction (path-traversal rejection, decompressed-size cap); mark slot `verified` only after *all* checks.
 - **Inputs:** downloaded package + manifest; baked-in public key(s) (support key list for rotation).
 - **Outputs:** verified slot or a typed rejection (`E_SIG`, `E_HASH`, `E_RUNTIME_MISMATCH`, `E_ZIP_UNSAFE`).
-- **Dependencies:** M2 (quarantine → verified transition); Ed25519 (BouncyCastle on Android, `CryptoKit` on iOS) — chosen because it's small-key, fast and misuse-resistant. Android has it natively only from API 33, so the library bundles an implementation.
+- **Dependencies:** M2 (quarantine in `downloads/` → verified slot); Ed25519 (BouncyCastle on Android, `CryptoKit` on iOS) — chosen because it's small-key, fast and misuse-resistant. Android has it natively only from API 33, so the library bundles an implementation.
 - **Failure cases:** signature invalid (→ slot destroyed, high-severity telemetry — this is either an attack or a broken pipeline, alert loudly); hash mismatch on one asset (→ whole package rejected, no partial installs); clock-skewed device with expired manifest `validUntil` (→ configurable grace, expiry is optional metadata not a hard gate — offline support requirement); key rotation (→ try each key in the baked-in list).
 - **Testing:** known-answer crypto tests (signed fixtures, tampered fixtures — every byte-flip position class); malicious-zip corpus (traversal, bombs, symlinks); fuzz the manifest parser; cross-platform determinism test (same package verifies identically on both OSes).
 
@@ -285,7 +287,7 @@ App(JS)      M9        M3         Server(M10)   M4        M5        M2         M
  │            │         │◄─ 200 {updateAvailable, manifest, url} ─┤              │
  │            │         ├─ M7.decide → proceed    │         │         │          │
  │            │         ├─ download(url, size, hash) ──────► │ (bg, resumable)   │
- │            │         │              │          ├─ bytes → quarantine in slot  │
+ │            │         │              │          ├─ bytes → downloads/<id>/     │
  │            │         │◄─ complete ──┤          │         │         │          │
  │            │         ├─ verify(slot) ────────────────────►│ sig? hashes?      │
  │            │         │              │          │          │ runtime? zip-safe?│
