@@ -89,6 +89,8 @@ Empty `{}` placeholders created by Bundle Store initialize are treated as empty 
 
 1. Watchdog **never** edits `state.json`, `activeSlot`, `pendingSlot`, or slot directories.
 2. Corrupt / missing / future-schema `boot.json` → behave as empty (read path); next write persists a valid file.
+   A file that **exists but cannot be read** is different: every call, including the status reads,
+   throws `BootStateUnreadableException` (iOS: `BootStateUnreadableError`) and nothing is written.
 3. Default `maxFailedAttempts = 2` (ARCHITECTURE.md M6).
 4. Deterministic: same file bytes → same `requiresRollback()` / status.
 5. `rollbackTarget` survives `beginBoot()` for the same slot and is cleared by `markBootSuccessful()`, `reset()` and a `beginBoot()` for a different slot.

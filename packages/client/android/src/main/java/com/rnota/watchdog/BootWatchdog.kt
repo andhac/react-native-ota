@@ -153,7 +153,9 @@ class BootWatchdog(
    */
   fun reset(forgetConfirmed: Boolean = false): BootResult =
     lock.withLock {
-      val confirmed = if (forgetConfirmed) null else readStateLocked().confirmedSlot
+      // Read even when nothing is kept: an unreadable file must not be replaced.
+      val stored = readStateLocked()
+      val confirmed = if (forgetConfirmed) null else stored.confirmedSlot
       val next =
         BootState.EMPTY.copy(
           schemaVersion = config.supportedSchemaVersion,
@@ -164,7 +166,10 @@ class BootWatchdog(
       toResult(next)
     }
 
-  /** Read-only snapshot (may recover empty in memory for corrupt files without rewriting). */
+  /**
+   * Read-only snapshot (may recover empty in memory for corrupt files without rewriting).
+   * Like every call here, throws [BootStateUnreadableException] if the file cannot be read.
+   */
   fun currentState(): BootState =
     lock.withLock {
       readStateLocked()
@@ -177,12 +182,20 @@ class BootWatchdog(
     if (!io.exists(bootFile) || !io.isFile(bootFile)) {
       return BootState.EMPTY
     }
-    return try {
-      val decoded = BootStateCodec.decode(io.readBytes(bootFile), config.supportedSchemaVersion)
-      decoded ?: BootState.EMPTY.copy(lastFailureReason = BootFailureReason.CORRUPT_BOOT_STATE)
-    } catch (_: Exception) {
-      BootState.EMPTY.copy(lastFailureReason = BootFailureReason.CORRUPT_BOOT_STATE)
-    }
+    // A file that cannot be read is not a corrupt one: writing over it would lose the counters.
+    val bytes =
+      try {
+        io.readBytes(bootFile)
+      } catch (e: Exception) {
+        throw BootStateUnreadableException(e)
+      }
+    val decoded =
+      try {
+        BootStateCodec.decode(bytes, config.supportedSchemaVersion)
+      } catch (_: Exception) {
+        null
+      }
+    return decoded ?: BootState.EMPTY.copy(lastFailureReason = BootFailureReason.CORRUPT_BOOT_STATE)
   }
 
   private fun writeStateLocked(state: BootState) {

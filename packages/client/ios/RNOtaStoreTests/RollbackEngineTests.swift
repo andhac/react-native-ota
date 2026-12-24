@@ -46,7 +46,7 @@ final class RollbackEngineTests: XCTestCase {
     XCTAssertNil(store.peekState().pendingSlot)
     XCTAssertNil(store.peekState().previousSlot)
     XCTAssertTrue(store.slotExists("bad-active"))
-    XCTAssertFalse(watchdog.requiresRollback())
+    XCTAssertFalse(try watchdog.requiresRollback())
   }
 
   func testPreviousSlotMissing() throws {
@@ -135,7 +135,7 @@ final class RollbackEngineTests: XCTestCase {
     let result = try engine.rollbackIfNeeded()
     XCTAssertFalse(result.performed)
     XCTAssertEqual(result.reason, .alreadyAtTarget)
-    XCTAssertFalse(watchdog.requiresRollback())
+    XCTAssertFalse(try watchdog.requiresRollback())
   }
 
   func testNeverDeletesBundles() throws {
@@ -200,6 +200,6 @@ final class RollbackEngineTests: XCTestCase {
     _ = try watchdog.beginBoot()
     _ = try watchdog.beginBoot()
     _ = try watchdog.beginBoot()
-    XCTAssertTrue(watchdog.requiresRollback())
+    XCTAssertTrue(try watchdog.requiresRollback())
   }
 }

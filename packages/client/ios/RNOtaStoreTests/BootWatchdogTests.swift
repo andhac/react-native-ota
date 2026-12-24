@@ -23,7 +23,7 @@ final class BootWatchdogTests: XCTestCase {
     XCTAssertEqual(result.bootAttempt, 1)
     XCTAssertEqual(result.status, .pending)
     XCTAssertFalse(result.requiresRollback)
-    XCTAssertEqual(watchdog.currentStatus(), .pending)
+    XCTAssertEqual(try watchdog.currentStatus(), .pending)
   }
 
   func testSuccessfulBootConfirms() throws {
@@ -31,9 +31,9 @@ final class BootWatchdogTests: XCTestCase {
     let ok = try watchdog.markBootSuccessful()
     XCTAssertEqual(ok.status, .confirmed)
     XCTAssertEqual(ok.bootAttempt, 1)
-    XCTAssertEqual(watchdog.currentState().lastSuccessfulBoot, 1)
+    XCTAssertEqual(try watchdog.currentState().lastSuccessfulBoot, 1)
     XCTAssertEqual(ok.consecutiveFailures, 0)
-    XCTAssertFalse(watchdog.requiresRollback())
+    XCTAssertFalse(try watchdog.requiresRollback())
   }
 
   func testInterruptedBootUnderThreshold() throws {
@@ -54,19 +54,19 @@ final class BootWatchdogTests: XCTestCase {
     XCTAssertEqual(third.consecutiveFailures, 2)
     XCTAssertEqual(third.status, .rollbackRequired)
     XCTAssertTrue(third.requiresRollback)
-    XCTAssertTrue(watchdog.requiresRollback())
+    XCTAssertTrue(try watchdog.requiresRollback())
     XCTAssertEqual(third.failureReason, .repeatedFailures)
   }
 
   func testMissingBootJson() throws {
-    XCTAssertEqual(watchdog.currentStatus(), .idle)
+    XCTAssertEqual(try watchdog.currentStatus(), .idle)
     let r = try watchdog.beginBoot()
     XCTAssertEqual(r.bootAttempt, 1)
   }
 
   func testCorruptBootJson() throws {
     try Data("{not-json".utf8).write(to: otaDir.appendingPathComponent(BootPaths.bootFileName))
-    let state = watchdog.currentState()
+    let state = try watchdog.currentState()
     XCTAssertEqual(state.bootAttempt, 0)
     XCTAssertEqual(state.lastFailureReason, .corruptBootState)
     let r = try watchdog.beginBoot()
@@ -109,34 +109,34 @@ final class BootWatchdogTests: XCTestCase {
     let recovered = BootWatchdog(
       config: BootWatchdogConfig(otaDirectory: otaDir, maxFailedAttempts: 2, fileIo: controllable)
     )
-    XCTAssertEqual(recovered.currentStatus(), .confirmed)
+    XCTAssertEqual(try recovered.currentStatus(), .confirmed)
   }
 
   func testDeterministic() throws {
     try watchdog.beginBoot()
     try watchdog.beginBoot()
     try watchdog.beginBoot()
-    XCTAssertEqual(watchdog.requiresRollback(), watchdog.requiresRollback())
-    XCTAssertEqual(watchdog.currentStatus(), watchdog.currentStatus())
+    XCTAssertEqual(try watchdog.requiresRollback(), try watchdog.requiresRollback())
+    XCTAssertEqual(try watchdog.currentStatus(), try watchdog.currentStatus())
   }
 
   func testResetClearsRollback() throws {
     try watchdog.beginBoot()
     try watchdog.beginBoot()
     try watchdog.beginBoot()
-    XCTAssertTrue(watchdog.requiresRollback())
+    XCTAssertTrue(try watchdog.requiresRollback())
     let cleared = try watchdog.reset()
     XCTAssertEqual(cleared.status, .idle)
-    XCTAssertFalse(watchdog.requiresRollback())
-    XCTAssertEqual(watchdog.currentState().bootAttempt, 0)
+    XCTAssertFalse(try watchdog.requiresRollback())
+    XCTAssertEqual(try watchdog.currentState().bootAttempt, 0)
   }
 
   func testSuccessClearsFailureStreak() throws {
     try watchdog.beginBoot()
     try watchdog.beginBoot()
-    XCTAssertEqual(watchdog.currentState().consecutiveFailures, 1)
+    XCTAssertEqual(try watchdog.currentState().consecutiveFailures, 1)
     try watchdog.markBootSuccessful()
-    XCTAssertEqual(watchdog.currentState().consecutiveFailures, 0)
+    XCTAssertEqual(try watchdog.currentState().consecutiveFailures, 0)
     let next = try watchdog.beginBoot()
     XCTAssertEqual(next.status, .pending)
     XCTAssertEqual(next.consecutiveFailures, 0)

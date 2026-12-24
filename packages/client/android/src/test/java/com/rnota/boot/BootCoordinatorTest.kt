@@ -25,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 /** Each `launch` builds new objects, like a new process. Mirrored by `BootCoordinatorTests.swift`. */
 class BootCoordinatorTest {
@@ -280,6 +281,124 @@ class BootCoordinatorTest {
 
     assertArrayEquals(before, bootFile.readBytes())
     assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun unreadableBootState_bootsEmbeddedAndKeepsTheCounters() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch() // rel-b now has one failure.
+    val before = bootFile().readBytes()
+
+    val (coordinator, result) = launch(watchdogIo = UnreadableBoot())
+    assertEmbedded(result)
+    assertFalse(coordinator.notifyAppReady())
+    assertArrayEquals(before, bootFile().readBytes())
+
+    // The third unconfirmed launch: only possible if the earlier two are still counted.
+    assertOta("rel-a", launch().second)
+  }
+
+  @Test
+  fun unreadableBootState_neitherPromotesNorRunsAConfirmedSlot() {
+    confirm("rel-a")
+    stage("rel-b")
+    val before = bootFile().readBytes()
+
+    assertEmbedded(launch(watchdogIo = UnreadableBoot()).second)
+
+    assertArrayEquals(before, bootFile().readBytes())
+    assertPointers(active = "rel-a", pending = "rel-b", previous = null)
+    assertEquals("rel-a", watchdog().currentState().confirmedSlot)
+  }
+
+  @Test
+  fun anySingleFailedBootStateRead_givesTheEmbeddedBundle() {
+    confirm("rel-a")
+    assertEveryFailedReadGivesEmbedded()
+    stage("rel-b")
+    assertEveryFailedReadGivesEmbedded()
+  }
+
+  @Test
+  fun unreadableBootState_failsEveryWatchdogAndRollbackCall() {
+    makeRollbackDue()
+    val before = bootFile().readBytes()
+    val watchdog = watchdog(UnreadableBoot())
+    val engine = RollbackEngine(store(), watchdog)
+    val calls =
+      listOf<() -> Unit>(
+        { watchdog.beginBoot("rel-b") },
+        { watchdog.markBootSuccessful() },
+        { watchdog.beginRollback("rel-a") },
+        { watchdog.reset() },
+        { watchdog.reset(forgetConfirmed = true) },
+        { watchdog.requiresRollback() },
+        { watchdog.currentStatus() },
+        { watchdog.currentState() },
+        { engine.currentRollbackDecision() },
+        { engine.rollbackIfNeeded() },
+        { engine.rollbackToPrevious() },
+        { engine.rollbackToEmbedded() },
+      )
+
+    calls.forEach { assertThrows(Exception::class.java) { it() } }
+
+    assertArrayEquals(before, bootFile().readBytes())
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun notifyAppReady_doesNotOverwriteABootStateItCannotRead() {
+    stage("rel-a")
+    val io = UnreadableBoot(broken = false)
+    val (coordinator, _) = launch(watchdogIo = io)
+    val before = bootFile().readBytes()
+    io.broken = true
+
+    assertThrows(Exception::class.java) { coordinator.notifyAppReady() }
+
+    assertArrayEquals(before, bootFile().readBytes())
+  }
+
+  /** Fails the first read of `boot.json`, then the second, and so on until none is left. */
+  private fun assertEveryFailedReadGivesEmbedded() {
+    var failing = 1
+    while (true) {
+      val before = bootFile().readBytes()
+      val io = UnreadableBoot(onlyRead = failing)
+      val result = launch(watchdogIo = io).second
+      if (io.reads < failing) {
+        assertEquals(BundleSource.OTA, result.source)
+        break
+      }
+      assertEmbedded(result)
+      assertArrayEquals("failed read $failing", before, bootFile().readBytes())
+      failing++
+    }
+    assertTrue(failing > 1)
+    assertTrue(launch().first.notifyAppReady())
+  }
+
+  private fun bootFile(): File = File(otaDir, "boot.json")
+
+  /** Fails reads of `boot.json`: all of them while [broken], or only read number [onlyRead]. */
+  private class UnreadableBoot(
+    var broken: Boolean = true,
+    private val onlyRead: Int? = null,
+  ) : FileIo by FileIo.DEFAULT {
+    var reads = 0
+
+    override fun readBytes(file: File): ByteArray {
+      if (file.name == "boot.json") {
+        reads++
+        if (if (onlyRead == null) broken else reads == onlyRead) {
+          throw IOException("simulated read failure")
+        }
+      }
+      return FileIo.DEFAULT.readBytes(file)
+    }
   }
 
   /** `rel-b` is active, `rel-a` is the fallback and the watchdog requires a rollback. */

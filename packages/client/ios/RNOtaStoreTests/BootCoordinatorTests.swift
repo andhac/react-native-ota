@@ -22,7 +22,7 @@ final class BootCoordinatorTests: XCTestCase {
     let (coordinator, result) = launch()
     assertEmbedded(result)
     XCTAssertFalse(try coordinator.notifyAppReady())
-    XCTAssertEqual(makeWatchdog().currentState().bootAttempt, 0)
+    XCTAssertEqual(try makeWatchdog().currentState().bootAttempt, 0)
   }
 
   func testStagedUpdateIsPromotedAndRecordedBeforeItsPathIsReturned() throws {
@@ -30,16 +30,16 @@ final class BootCoordinatorTests: XCTestCase {
     let (_, result) = launch()
     assertOta("rel-a", result)
     assertPointers(active: "rel-a", pending: nil, previous: nil)
-    XCTAssertEqual(makeWatchdog().currentStatus(), .pending)
-    XCTAssertEqual(makeWatchdog().currentState().bootSlot, "rel-a")
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .pending)
+    XCTAssertEqual(try makeWatchdog().currentState().bootSlot, "rel-a")
   }
 
   func testNotifyAppReadyConfirmsTheLaunchedSlot() throws {
     try stage("rel-a")
     let (coordinator, _) = launch()
     XCTAssertTrue(try coordinator.notifyAppReady())
-    XCTAssertEqual(makeWatchdog().currentStatus(), .confirmed)
-    XCTAssertEqual(makeWatchdog().currentState().confirmedSlot, "rel-a")
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .confirmed)
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-a")
   }
 
   func testConfirmedSlotBecomesPreviousOfTheNextUpdate() throws {
@@ -67,7 +67,7 @@ final class BootCoordinatorTests: XCTestCase {
     let (coordinator, result) = launch()
     assertOta("rel-a", result)
     assertPointers(active: "rel-a", pending: nil, previous: nil)
-    XCTAssertEqual(makeWatchdog().currentStatus(), .pending)
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .pending)
     XCTAssertTrue(try coordinator.notifyAppReady())
     assertOta("rel-a", launch().1)
   }
@@ -86,7 +86,7 @@ final class BootCoordinatorTests: XCTestCase {
     _ = launch()
     _ = launch()
     assertEmbedded(launch().1)
-    XCTAssertNil(makeWatchdog().currentState().confirmedSlot)
+    XCTAssertNil(try makeWatchdog().currentState().confirmedSlot)
   }
 
   func testNewUpdateDoesNotInheritTheFailuresOfTheOneItReplaces() throws {
@@ -97,7 +97,7 @@ final class BootCoordinatorTests: XCTestCase {
     try stage("rel-c")
 
     assertOta("rel-c", launch().1)
-    XCTAssertEqual(makeWatchdog().currentState().consecutiveFailures, 0)
+    XCTAssertEqual(try makeWatchdog().currentState().consecutiveFailures, 0)
     assertOta("rel-c", launch().1)
     assertOta("rel-a", launch().1)
   }
@@ -126,7 +126,7 @@ final class BootCoordinatorTests: XCTestCase {
     let (coordinator, _) = launch()
     _ = try RollbackEngine(store: makeStore(), watchdog: makeWatchdog()).rollbackToEmbedded()
     XCTAssertFalse(try coordinator.notifyAppReady())
-    XCTAssertEqual(makeWatchdog().currentStatus(), .idle)
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .idle)
   }
 
   func testStoreBinaryUpdateInvalidatesEveryOtaPointer() throws {
@@ -135,7 +135,7 @@ final class BootCoordinatorTests: XCTestCase {
 
     assertEmbedded(launch(version: "2.0.0").1)
     XCTAssertEqual(makeStore().peekState(), BundleState(installedBinaryVersion: "2.0.0"))
-    XCTAssertNil(makeWatchdog().currentState().confirmedSlot)
+    XCTAssertNil(try makeWatchdog().currentState().confirmedSlot)
     XCTAssertTrue(makeStore().hasCommittedBundle("rel-a"))
     assertEmbedded(launch(version: "2.0.0").1)
   }
@@ -170,8 +170,8 @@ final class BootCoordinatorTests: XCTestCase {
     io.crashPoint = .afterRename
 
     assertOta("rel-b", launch(storeIo: io).1)
-    XCTAssertEqual(makeWatchdog().currentState().bootSlot, "rel-b")
-    XCTAssertEqual(makeWatchdog().currentState().consecutiveFailures, 0)
+    XCTAssertEqual(try makeWatchdog().currentState().bootSlot, "rel-b")
+    XCTAssertEqual(try makeWatchdog().currentState().consecutiveFailures, 0)
   }
 
   func testRollbackWriteFailureBootsEmbeddedNotTheBadSlot() throws {
@@ -242,7 +242,98 @@ final class BootCoordinatorTests: XCTestCase {
     assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
   }
 
+  func testUnreadableBootStateBootsEmbeddedAndKeepsTheCounters() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    _ = launch()  // rel-b now has one failure.
+    let before = try Data(contentsOf: bootFile())
+
+    let (coordinator, result) = launch(watchdogIo: UnreadableBoot())
+    assertEmbedded(result)
+    XCTAssertFalse(try coordinator.notifyAppReady())
+    XCTAssertEqual(try Data(contentsOf: bootFile()), before)
+
+    // The third unconfirmed launch: only possible if the earlier two are still counted.
+    assertOta("rel-a", launch().1)
+  }
+
+  func testUnreadableBootStateNeitherPromotesNorRunsAConfirmedSlot() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    let before = try Data(contentsOf: bootFile())
+
+    assertEmbedded(launch(watchdogIo: UnreadableBoot()).1)
+
+    XCTAssertEqual(try Data(contentsOf: bootFile()), before)
+    assertPointers(active: "rel-a", pending: "rel-b", previous: nil)
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-a")
+  }
+
+  func testAnySingleFailedBootStateReadGivesTheEmbeddedBundle() throws {
+    try confirm("rel-a")
+    try assertEveryFailedReadGivesEmbedded()
+    try stage("rel-b")
+    try assertEveryFailedReadGivesEmbedded()
+  }
+
+  func testUnreadableBootStateFailsEveryWatchdogAndRollbackCall() throws {
+    try makeRollbackDue()
+    let before = try Data(contentsOf: bootFile())
+    let watchdog = makeWatchdog(UnreadableBoot())
+    let engine = RollbackEngine(store: makeStore(), watchdog: watchdog)
+
+    XCTAssertThrowsError(try watchdog.beginBoot(slotId: "rel-b"))
+    XCTAssertThrowsError(try watchdog.markBootSuccessful())
+    XCTAssertThrowsError(try watchdog.beginRollback(targetSlotId: "rel-a"))
+    XCTAssertThrowsError(try watchdog.reset())
+    XCTAssertThrowsError(try watchdog.reset(forgetConfirmed: true))
+    XCTAssertThrowsError(try watchdog.requiresRollback())
+    XCTAssertThrowsError(try watchdog.currentStatus())
+    XCTAssertThrowsError(try watchdog.currentState())
+    XCTAssertThrowsError(try engine.currentRollbackDecision())
+    XCTAssertThrowsError(try engine.rollbackIfNeeded())
+    XCTAssertThrowsError(try engine.rollbackToPrevious())
+    XCTAssertThrowsError(try engine.rollbackToEmbedded())
+
+    XCTAssertEqual(try Data(contentsOf: bootFile()), before)
+    assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
+  }
+
+  func testNotifyAppReadyDoesNotOverwriteABootStateItCannotRead() throws {
+    try stage("rel-a")
+    let io = UnreadableBoot(broken: false)
+    let (coordinator, _) = launch(watchdogIo: io)
+    let before = try Data(contentsOf: bootFile())
+    io.broken = true
+
+    XCTAssertThrowsError(try coordinator.notifyAppReady())
+
+    XCTAssertEqual(try Data(contentsOf: bootFile()), before)
+  }
+
   // MARK: - Helpers
+
+  /// Fails the first read of `boot.json`, then the second, and so on until none is left.
+  private func assertEveryFailedReadGivesEmbedded() throws {
+    var failing = 1
+    while true {
+      let before = try Data(contentsOf: bootFile())
+      let io = UnreadableBoot(onlyRead: failing)
+      let result = launch(watchdogIo: io).1
+      if io.reads < failing {
+        XCTAssertEqual(result.source, .ota)
+        break
+      }
+      assertEmbedded(result)
+      XCTAssertEqual(try Data(contentsOf: bootFile()), before, "failed read \(failing)")
+      failing += 1
+    }
+    XCTAssertTrue(failing > 1)
+    XCTAssertTrue(try launch().0.notifyAppReady())
+  }
+
+  private func bootFile() -> URL { otaDir.appendingPathComponent("boot.json") }
 
   /// `rel-b` is active, `rel-a` is the fallback and the watchdog requires a rollback.
   private func makeRollbackDue() throws {
@@ -251,7 +342,7 @@ final class BootCoordinatorTests: XCTestCase {
     _ = launch()
     _ = launch()
     try makeWatchdog().beginBoot(slotId: "rel-b")
-    XCTAssertTrue(makeWatchdog().requiresRollback())
+    XCTAssertTrue(try makeWatchdog().requiresRollback())
   }
 
   private func makeStore(_ io: FileIo = RealFileIo(), version: String = "1.0.0") -> BundleStore {
@@ -309,4 +400,39 @@ final class BootCoordinatorTests: XCTestCase {
     XCTAssertEqual(state.pendingSlot, pending)
     XCTAssertEqual(state.previousSlot, previous)
   }
+}
+
+/// Fails reads of `boot.json`: all of them while `broken`, or only read number `onlyRead`.
+private final class UnreadableBoot: FileIo, @unchecked Sendable {
+  var broken: Bool
+  private(set) var reads = 0
+  private let onlyRead: Int?
+  private let real = RealFileIo()
+
+  init(broken: Bool = true, onlyRead: Int? = nil) {
+    self.broken = broken
+    self.onlyRead = onlyRead
+  }
+
+  func readData(from file: URL) throws -> Data {
+    if file.lastPathComponent == "boot.json" {
+      reads += 1
+      if onlyRead.map({ reads == $0 }) ?? broken {
+        throw CocoaError(.fileReadUnknown)
+      }
+    }
+    return try real.readData(from: file)
+  }
+
+  func writeAtomic(target: URL, temporary: URL, bytes: Data) throws {
+    try real.writeAtomic(target: target, temporary: temporary, bytes: bytes)
+  }
+
+  func fileExists(_ url: URL) -> Bool { real.fileExists(url) }
+  func isFile(_ url: URL) -> Bool { real.isFile(url) }
+  func isDirectory(_ url: URL) -> Bool { real.isDirectory(url) }
+  func createDirectory(_ url: URL) throws { try real.createDirectory(url) }
+  func removeItem(_ url: URL) throws { try real.removeItem(url) }
+  func listDirectoryNames(_ url: URL) throws -> [String] { try real.listDirectoryNames(url) }
+  func moveItem(from: URL, to: URL) throws { try real.moveItem(from: from, to: to) }
 }
