@@ -1,0 +1,306 @@
+package com.rnota.boot
+
+import com.rnota.resolver.BundleResolution
+import com.rnota.resolver.BundleSource
+import com.rnota.rollback.RollbackEngine
+import com.rnota.store.AtomicWriteCrashPoint
+import com.rnota.store.BundleState
+import com.rnota.store.BundleStore
+import com.rnota.store.BundleStoreConfig
+import com.rnota.store.BundleStoreException
+import com.rnota.store.ControllableFileIo
+import com.rnota.store.FileIo
+import com.rnota.watchdog.BootStatus
+import com.rnota.watchdog.BootWatchdog
+import com.rnota.watchdog.BootWatchdogConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Each `launch` builds new objects, like a new process. Mirrored by `BootCoordinatorTests.swift`. */
+class BootCoordinatorTest {
+  @get:Rule
+  val tmp = TemporaryFolder()
+
+  private lateinit var otaDir: File
+
+  @Before
+  fun setUp() {
+    otaDir = tmp.newFolder("ota")
+    store().initialize()
+  }
+
+  @Test
+  fun nothingStaged_bootsEmbeddedAndRecordsNothing() {
+    val (coordinator, result) = launch()
+    assertEmbedded(result)
+    assertFalse(coordinator.notifyAppReady())
+    assertEquals(0, watchdog().currentState().bootAttempt)
+  }
+
+  @Test
+  fun stagedUpdate_isPromotedAndRecordedBeforeItsPathIsReturned() {
+    stage("rel-a")
+    val (_, result) = launch()
+    assertOta("rel-a", result)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+    assertEquals("rel-a", watchdog().currentState().bootSlot)
+  }
+
+  @Test
+  fun notifyAppReady_confirmsTheLaunchedSlot() {
+    stage("rel-a")
+    val (coordinator, _) = launch()
+    assertTrue(coordinator.notifyAppReady())
+    assertEquals(BootStatus.CONFIRMED, watchdog().currentStatus())
+    assertEquals("rel-a", watchdog().currentState().confirmedSlot)
+  }
+
+  @Test
+  fun confirmedSlot_becomesPreviousOfTheNextUpdate() {
+    confirm("rel-a")
+    stage("rel-b")
+    assertOta("rel-b", launch().second)
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun unconfirmedSlot_neverBecomesPrevious() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    stage("rel-c")
+    assertOta("rel-c", launch().second)
+    assertPointers(active = "rel-c", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun crashingUpdate_rollsBackToTheLastConfirmedSlot() {
+    confirm("rel-a")
+    stage("rel-b")
+    assertOta("rel-b", launch().second)
+    assertOta("rel-b", launch().second)
+
+    val (coordinator, result) = launch()
+    assertOta("rel-a", result)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+    assertTrue(coordinator.notifyAppReady())
+    assertOta("rel-a", launch().second)
+  }
+
+  @Test
+  fun crashingFirstUpdate_rollsBackToEmbedded() {
+    stage("rel-a")
+    launch()
+    launch()
+    assertEmbedded(launch().second)
+    assertPointers(active = null, pending = null, previous = null)
+    assertEmbedded(launch().second)
+  }
+
+  @Test
+  fun confirmedSlotThatStartsCrashing_isNoLongerTrusted() {
+    confirm("rel-a")
+    launch()
+    launch()
+    assertEmbedded(launch().second)
+    assertNull(watchdog().currentState().confirmedSlot)
+  }
+
+  @Test
+  fun newUpdate_doesNotInheritTheFailuresOfTheOneItReplaces() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch() // rel-b now has one failure.
+    stage("rel-c")
+
+    assertOta("rel-c", launch().second)
+    assertEquals(0, watchdog().currentState().consecutiveFailures)
+    assertOta("rel-c", launch().second)
+    assertOta("rel-a", launch().second)
+  }
+
+  @Test
+  fun stagingTheActiveSlot_onlyClearsPending() {
+    confirm("rel-a")
+    store().saveState(store().peekState().copy(pendingSlot = "rel-a"))
+    assertOta("rel-a", launch().second)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun stagingThePreviousSlot_doesNotListItTwice() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    store().setPendingSlotAfterLoad("rel-a")
+
+    assertOta("rel-a", launch().second)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun explicitRollback_thenNotifyAppReady_confirmsNothing() {
+    stage("rel-a")
+    val (coordinator, _) = launch()
+    RollbackEngine(store(), watchdog()).rollbackToEmbedded()
+    assertFalse(coordinator.notifyAppReady())
+    assertEquals(BootStatus.IDLE, watchdog().currentStatus())
+  }
+
+  @Test
+  fun storeBinaryUpdate_invalidatesEveryOtaPointer() {
+    confirm("rel-a")
+    stage("rel-b")
+
+    assertEmbedded(launch(version = "2.0.0").second)
+    val state = store().peekState()
+    assertEquals(BundleState(installedBinaryVersion = "2.0.0"), state)
+    assertNull(watchdog().currentState().confirmedSlot)
+    assertTrue(store().hasCommittedBundle("rel-a"))
+    assertEmbedded(launch(version = "2.0.0").second)
+  }
+
+  @Test
+  fun storeBinaryUpdate_thatCannotBePersisted_bootsEmbedded() {
+    confirm("rel-a")
+    val io = ControllableFileIo().apply { failWriteWithDiskFull = true }
+
+    assertEmbedded(launch(version = "2.0.0", storeIo = io).second)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+    assertEmbedded(launch(version = "2.0.0").second)
+    assertPointers(active = null, pending = null, previous = null)
+  }
+
+  @Test
+  fun promotionWriteFailure_keepsTheActiveSlotAndTheStagedUpdate() {
+    confirm("rel-a")
+    stage("rel-b")
+    val io = ControllableFileIo().apply { failWriteWithDiskFull = true }
+
+    assertOta("rel-a", launch(storeIo = io).second)
+    assertPointers(active = "rel-a", pending = "rel-b", previous = null)
+    assertOta("rel-b", launch().second)
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun crashAfterPromotionRename_stillRecordsTheNewSlot() {
+    confirm("rel-a")
+    stage("rel-b")
+    val io = ControllableFileIo().apply { crashPoint = AtomicWriteCrashPoint.AFTER_RENAME }
+
+    assertOta("rel-b", launch(storeIo = io).second)
+    assertEquals("rel-b", watchdog().currentState().bootSlot)
+    assertEquals(0, watchdog().currentState().consecutiveFailures)
+  }
+
+  @Test
+  fun rollbackWriteFailure_bootsEmbeddedNotTheBadSlot() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch()
+    val io = ControllableFileIo().apply { failWriteWithDiskFull = true }
+
+    assertEmbedded(launch(storeIo = io).second)
+    assertOta("rel-a", launch().second)
+  }
+
+  @Test
+  fun attemptThatCannotBeRecorded_blocksAnUnconfirmedSlot() {
+    stage("rel-a")
+    val io = ControllableFileIo().apply { failWriteWithDiskFull = true }
+
+    val (coordinator, result) = launch(watchdogIo = io)
+    assertEmbedded(result)
+    assertFalse(coordinator.notifyAppReady())
+  }
+
+  @Test
+  fun attemptThatCannotBeRecorded_stillRunsAConfirmedSlot() {
+    confirm("rel-a")
+    val io = ControllableFileIo().apply { failWriteWithDiskFull = true }
+    assertOta("rel-a", launch(watchdogIo = io).second)
+  }
+
+  @Test
+  fun notifyAppReady_reportsAPersistenceFailure() {
+    stage("rel-a")
+    val io = ControllableFileIo()
+    val (coordinator, _) = launch(watchdogIo = io)
+    io.failWriteWithDiskFull = true
+    assertThrows(BundleStoreException.DiskFull::class.java) { coordinator.notifyAppReady() }
+  }
+
+  private fun store(
+    io: FileIo = FileIo.DEFAULT,
+    version: String = "1.0.0",
+  ): BundleStore =
+    BundleStore(
+      BundleStoreConfig(otaDirectory = otaDir, installedBinaryVersion = version, fileIo = io),
+    )
+
+  private fun watchdog(io: FileIo = FileIo.DEFAULT): BootWatchdog =
+    BootWatchdog(BootWatchdogConfig(otaDirectory = otaDir, fileIo = io))
+
+  private fun launch(
+    version: String = "1.0.0",
+    storeIo: FileIo = FileIo.DEFAULT,
+    watchdogIo: FileIo = FileIo.DEFAULT,
+  ): Pair<BootCoordinator, BundleResolution> {
+    val coordinator = BootCoordinator(store(storeIo, version), watchdog(watchdogIo))
+    return coordinator to coordinator.prepareLaunch()
+  }
+
+  /** Commits a slot and marks it pending, as the Update Manager will. */
+  private fun stage(slotId: String) {
+    val store = store()
+    store.createSlot(slotId)
+    store.bundlePath(slotId).writeText("// $slotId")
+    store.setPendingSlotAfterLoad(slotId)
+  }
+
+  private fun BundleStore.setPendingSlotAfterLoad(slotId: String) {
+    loadState()
+    setPendingSlot(slotId)
+  }
+
+  private fun confirm(slotId: String) {
+    stage(slotId)
+    assertTrue(launch().first.notifyAppReady())
+  }
+
+  private fun assertOta(
+    slotId: String,
+    result: BundleResolution,
+  ) {
+    assertEquals(BundleSource.OTA, result.source)
+    assertEquals(slotId, result.slotId)
+  }
+
+  private fun assertEmbedded(result: BundleResolution) {
+    assertEquals(BundleSource.EMBEDDED, result.source)
+  }
+
+  private fun assertPointers(
+    active: String?,
+    pending: String?,
+    previous: String?,
+  ) {
+    val state = store().peekState()
+    assertEquals(active, state.activeSlot)
+    assertEquals(pending, state.pendingSlot)
+    assertEquals(previous, state.previousSlot)
+  }
+}

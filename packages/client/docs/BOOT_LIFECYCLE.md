@@ -1,0 +1,74 @@
+# Boot Lifecycle — Design Notes
+
+> Connects the Bundle Store, Resolver, Watchdog and Rollback Engine for one launch.  
+> No React Native host hooks or TurboModule yet: nothing calls this in a running app.
+
+Sources:
+
+- Android: `packages/client/android/src/main/java/com/rnota/boot/BootCoordinator.kt`
+- iOS: `packages/client/ios/RNOta/Boot/BootCoordinator.swift`
+
+---
+
+## Host contract
+
+1. Call `prepareLaunch()` once for every JavaScript instance (cold start and reload), before
+   loading the bundle. Load the returned path, or the embedded bundle.
+2. Send that instance's `notifyAppReady` to the **same** coordinator object.
+3. Configure the Bundle Store with the running binary's version (`installedBinaryVersion`).
+   Without it, store-binary updates are not detected.
+
+---
+
+## `prepareLaunch()`
+
+```
+1. store.loadState()                    // recovery: drop dangling references
+2. binary version changed?              // yes → forget all OTA pointers and boot history
+3. rollback.rollbackIfNeeded()          // left over from an earlier launch
+4. promote pendingSlot → activeSlot     // one atomic state.json replace
+5. resolver.resolve()
+6. OTA only: watchdog.beginBoot(slot)   // recorded before the path is returned
+     rollback required → roll back, resolve again, record the restored slot
+```
+
+It never throws.
+
+## Promotion and `previousSlot`
+
+`previousSlot` is only ever a slot that confirmed:
+
+| Active slot before promotion | New `previousSlot` |
+|---|---|
+| none (embedded) | none |
+| confirmed (`boot.json` `confirmedSlot`) | that slot |
+| never confirmed | unchanged (last known good) |
+
+A newly promoted slot starts with zero failures, because `boot.json` records which slot its
+counters belong to (`bootSlot`). Staging the slot that is already active only clears `pendingSlot`.
+
+## `notifyAppReady()`
+
+Confirms the slot this coordinator launched. It returns `false` and writes nothing after an
+embedded launch, or when a rollback has happened since the launch. It throws if the
+confirmation cannot be written.
+
+## When something fails
+
+| Failure | Result |
+|---|---|
+| Binary-update invalidation cannot be written | embedded; retried next launch |
+| Rollback cannot be written | embedded; retried next launch |
+| Promotion cannot be written | current active slot runs; update stays staged |
+| Attempt cannot be recorded, slot never confirmed | embedded |
+| Attempt cannot be recorded, slot confirmed before | that slot runs |
+
+## Known limits
+
+- With the default `maxFailedAttempts = 2`, a slot gets two unconfirmed launches and the third
+  rolls it back. A user who closes the app twice before it is ready causes a false rollback;
+  exit-reason APIs are not consulted yet.
+- A rolled-back release is not remembered. The Update Manager must record it, or it will stage
+  the same release again.
+- A new binary with an unchanged version string is not detected.
+- A rollback that is due also drops a staged update; it has to be staged again.

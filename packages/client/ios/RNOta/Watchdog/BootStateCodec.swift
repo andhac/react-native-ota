@@ -4,6 +4,8 @@ enum BootStateCodec {
   static func encode(_ state: BootState) -> Data {
     // Slot ids are restricted to [A-Za-z0-9._-], so no escaping is needed.
     let rollback = state.rollbackTarget.map { ",\"rollbackTarget\":\"\($0)\"" } ?? ""
+    let bootSlot = state.bootSlot.map { ",\"bootSlot\":\"\($0)\"" } ?? ""
+    let confirmed = state.confirmedSlot.map { ",\"confirmedSlot\":\"\($0)\"" } ?? ""
     let body =
       "{"
       + "\"schemaVersion\":\(state.schemaVersion),"
@@ -13,6 +15,8 @@ enum BootStateCodec {
       + "\"consecutiveFailures\":\(state.consecutiveFailures),"
       + "\"lastFailureReason\":\"\(state.lastFailureReason.rawValue)\""
       + rollback
+      + bootSlot
+      + confirmed
       + "}\n"
     return Data(body.utf8)
   }
@@ -33,7 +37,9 @@ enum BootStateCodec {
       lastFailureReason: BootFailureReason(
         rawValue: stringValue(root, "lastFailureReason", default: "none")
       ) ?? .none,
-      rollbackTarget: root["rollbackTarget"] ?? nil
+      rollbackTarget: root["rollbackTarget"] ?? nil,
+      bootSlot: OtaStateCodec.sanitizeSlotId(root["bootSlot"] ?? nil),
+      confirmedSlot: OtaStateCodec.sanitizeSlotId(root["confirmedSlot"] ?? nil)
     )
   }
 

@@ -18,44 +18,40 @@ public final class BootWatchdog: @unchecked Sendable {
     self.bootTempFile = config.otaDirectory.appendingPathComponent(BootPaths.bootTempFileName)
   }
 
+  /// Records the start of a launch.
+  ///
+  /// `slotId` names the slot being launched. Counters recorded for a different slot are
+  /// discarded, so a new update never inherits the failures of the one it replaces.
   @discardableResult
-  public func beginBoot() throws -> BootResult {
+  public func beginBoot(slotId: String? = nil) throws -> BootResult {
     try withLock {
-      let previous = readStateLocked()
-      let next: BootState
+      var previous = readStateLocked()
+      if let slotId, let recorded = previous.bootSlot, recorded != slotId {
+        previous.status = .idle
+        previous.consecutiveFailures = 0
+        previous.lastFailureReason = .none
+        previous.rollbackTarget = nil
+      }
+      var next = previous
+      next.schemaVersion = config.supportedSchemaVersion
+      next.bootAttempt = previous.bootAttempt + 1
+      next.bootSlot = OtaStateCodec.sanitizeSlotId(slotId) ?? previous.bootSlot
       switch previous.status {
       case .pending:
         let failures = previous.consecutiveFailures + 1
         let rollback = failures >= config.maxFailedAttempts
-        next = BootState(
-          schemaVersion: config.supportedSchemaVersion,
-          bootAttempt: previous.bootAttempt + 1,
-          lastSuccessfulBoot: previous.lastSuccessfulBoot,
-          status: rollback ? .rollbackRequired : .pending,
-          consecutiveFailures: failures,
-          lastFailureReason: rollback ? .repeatedFailures : .incompleteBoot,
-          rollbackTarget: previous.rollbackTarget
-        )
+        next.status = rollback ? .rollbackRequired : .pending
+        next.consecutiveFailures = failures
+        next.lastFailureReason = rollback ? .repeatedFailures : .incompleteBoot
       case .rollbackRequired:
-        next = BootState(
-          schemaVersion: config.supportedSchemaVersion,
-          bootAttempt: previous.bootAttempt + 1,
-          lastSuccessfulBoot: previous.lastSuccessfulBoot,
-          status: .rollbackRequired,
-          consecutiveFailures: previous.consecutiveFailures,
-          lastFailureReason: .repeatedFailures,
-          rollbackTarget: previous.rollbackTarget
-        )
+        next.lastFailureReason = .repeatedFailures
       case .idle, .confirmed:
-        next = BootState(
-          schemaVersion: config.supportedSchemaVersion,
-          bootAttempt: previous.bootAttempt + 1,
-          lastSuccessfulBoot: previous.lastSuccessfulBoot,
-          status: .pending,
-          consecutiveFailures: previous.consecutiveFailures,
-          lastFailureReason: .none,
-          rollbackTarget: previous.rollbackTarget
-        )
+        next.status = .pending
+        next.lastFailureReason = .none
+      }
+      // A slot that is being rolled back is no longer proven.
+      if next.status == .rollbackRequired, next.bootSlot == previous.confirmedSlot {
+        next.confirmedSlot = nil
       }
       try writeStateLocked(next)
       cached = next
@@ -73,7 +69,9 @@ public final class BootWatchdog: @unchecked Sendable {
         lastSuccessfulBoot: previous.bootAttempt,
         status: .confirmed,
         consecutiveFailures: 0,
-        lastFailureReason: .none
+        lastFailureReason: .none,
+        bootSlot: previous.bootSlot,
+        confirmedSlot: previous.bootSlot ?? previous.confirmedSlot
       )
       try writeStateLocked(next)
       cached = next
@@ -103,16 +101,20 @@ public final class BootWatchdog: @unchecked Sendable {
     }
   }
 
+  /// Clears counters and any recorded rollback. The confirmed slot is kept unless
+  /// `forgetConfirmed` is set. Does not touch `state.json` or slots.
   @discardableResult
-  public func reset() throws -> BootResult {
+  public func reset(forgetConfirmed: Bool = false) throws -> BootResult {
     try withLock {
+      let confirmed = forgetConfirmed ? nil : readStateLocked().confirmedSlot
       let normalized = BootState(
         schemaVersion: config.supportedSchemaVersion,
         bootAttempt: 0,
         lastSuccessfulBoot: 0,
         status: .idle,
         consecutiveFailures: 0,
-        lastFailureReason: .none
+        lastFailureReason: .none,
+        confirmedSlot: confirmed
       )
       try writeStateLocked(normalized)
       cached = normalized

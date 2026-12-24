@@ -4,7 +4,7 @@ The device-plane npm library: TypeScript SDK + Android (Kotlin) + iOS (Swift) na
 
 ## Status
 
-Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine and Bundle Verifier.  
+Implemented as standalone native modules: Store, Resolver, Watchdog, Rollback Engine, Bundle Verifier and Boot Coordinator.  
 Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, Downloader, Update Manager, JS API.
 
 ## Docs
@@ -14,11 +14,12 @@ Not yet: RN host hooks, ZipGuard, signing tooling and key embedding, Downloader,
 - [docs/BOOT_WATCHDOG.md](docs/BOOT_WATCHDOG.md)
 - [docs/ROLLBACK_ENGINE.md](docs/ROLLBACK_ENGINE.md)
 - [docs/BUNDLE_VERIFIER.md](docs/BUNDLE_VERIFIER.md)
+- [docs/BOOT_LIFECYCLE.md](docs/BOOT_LIFECYCLE.md)
 
 | Platform | Path |
 |---|---|
-| Android | `android/src/main/java/com/rnota/` (`store/`, `resolver/`, `watchdog/`, `rollback/`, `verifier/`) |
-| iOS | `ios/RNOta/` (`Store/`, `Resolver/`, `Watchdog/`, `Rollback/`, `Verifier/`) |
+| Android | `android/src/main/java/com/rnota/` (`store/`, `resolver/`, `watchdog/`, `rollback/`, `verifier/`, `boot/`) |
+| iOS | `ios/RNOta/` (`Store/`, `Resolver/`, `Watchdog/`, `Rollback/`, `Verifier/`, `Boot/`) |
 | JVM tests | `store-jvm/` (`gradle test`) |
 | Swift tests | `swift test` from this package |
 
