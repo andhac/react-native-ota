@@ -171,7 +171,7 @@ On-disk `manifest.json` may be pretty-printed; verification uses the canonical p
 | Check | Algorithm | Notes |
 |-------|-----------|-------|
 | Bundle / asset integrity | **SHA-256** | Streaming reads; hex compared case-insensitively |
-| Manifest authenticity | **Ed25519** detached signature | Platform crypto: `java.security` (Android/JVM), **CryptoKit** (iOS) |
+| Manifest authenticity | **Ed25519** detached signature | **BouncyCastle** `Ed25519Signer` (Android/JVM), **CryptoKit** (iOS) |
 | Hash encoding | Hex, 64 characters | Case-insensitive; no surrounding whitespace in the manifest |
 | Signature encoding | Padded base64, 88 characters | Surrounding space / tab / CR / LF ignored |
 
@@ -219,13 +219,36 @@ Reason codes align with ARCHITECTURE.md M5:
 
 ---
 
-## Platform limitation: Android below API 33
+## Ed25519 on Android
 
-`Ed25519Verifier.kt` uses `java.security`, where the Ed25519 `Signature` algorithm is available
-from [API 33](https://developer.android.com/reference/java/security/Signature). On older devices
-signature verification returns `SIGNATURE_INVALID`, so **no signed update is accepted** (fail
-closed). The JVM tests run on desktop Java and cannot show this. Supporting older Android versions
-needs a bundled Ed25519 implementation and is not decided yet.
+The platform `java.security` has no Ed25519 before
+[API 33](https://developer.android.com/reference/java/security/Signature), so `Ed25519Verifier.kt`
+uses BouncyCastle's lightweight `Ed25519Signer` on every API level. It registers no JCA provider,
+so the host app's security providers are unaffected. iOS uses CryptoKit. Both run the RFC 8032
+vectors in `packages/protocol/fixtures/ed25519`.
+
+The dependency is `org.bouncycastle:bcprov-jdk15to18:1.87` (MIT-style licence).
+
+- **Why `jdk15to18`:** `bcprov-jdk18on:1.87` carries multi-release classes that Jetifier in AGP 8.7
+  cannot read (`Unsupported class file major version 67`), which breaks host builds that have
+  `android.enableJetifier=true`.
+- **Duplicate classes:** an app that already gets `bcprov-jdk18on` or another BouncyCastle build
+  from a different library will fail with `Duplicate class org.bouncycastle...`. It has to exclude
+  one of the two, or substitute one for the other, in its Gradle configuration.
+- **Size:** the whole library is about 5.7 MB of dex without R8. With R8, the verifier and what it
+  needs (including the Kotlin standard library) came to about 50 KB. No consumer keep rules are
+  needed.
+- **Crafted signatures:** BouncyCastle verifies with the cofactored equation. CryptoKit does not
+  document which it uses, so the two are not guaranteed to agree on a signature deliberately built
+  from small-order points. Making one needs control of the signing key. Signatures from a standard
+  signer verify on both.
+
+## Platform limitation: Android below API 26
+
+The library declares `minSdk 24`, but the store (`FileIo.kt`) and the verifier (`SafeFiles.kt`)
+use `java.nio.file`, which Android added in API 26. On API 24 and 25 these calls would raise
+`NoClassDefFoundError`. That is an `Error`, so the launch path's `catch (Exception)` does not catch
+it. **OTA updates are not supported on those versions yet.** This has not been run on a device.
 
 ---
 
