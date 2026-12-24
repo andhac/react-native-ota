@@ -34,10 +34,10 @@ class BootCoordinator(
   fun prepareLaunch(): BundleResolution =
     lock.withLock {
       launchedSlot = null
-      // Recovery drops dangling references. Every later step re-reads the disk, so a failed
-      // recovery write is not fatal.
-      ignoringFailure { store.loadState() }
       try {
+        // Recovery drops dangling references. Every later step re-reads the disk, so a failed
+        // recovery write is not fatal.
+        ignoringFailure { store.loadState() }
         // Nothing is changed or launched while the boot history cannot be read.
         watchdog.currentState()
         invalidateAfterBinaryUpdate()
@@ -46,6 +46,9 @@ class BootCoordinator(
         ignoringFailure { promotePending() }
         launch()
       } catch (_: Exception) {
+        embedded()
+      } catch (_: LinkageError) {
+        // A class or method this Android version does not have. Other errors still propagate.
         embedded()
       }
     }

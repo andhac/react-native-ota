@@ -3,8 +3,6 @@ package com.rnota.store
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * Filesystem boundary for the store.
@@ -91,23 +89,18 @@ internal class RealFileIo : FileIo {
     to: File,
   ): Boolean = atomicMove(from, to)
 
+  /**
+   * `rename(2)` on Android, which replaces an existing [to] atomically. The target is never
+   * deleted first, so a failure leaves it as it was.
+   */
   private fun atomicMove(
     from: File,
     to: File,
   ): Boolean {
-    try {
-      Files.move(
-        from.toPath(),
-        to.toPath(),
-        StandardCopyOption.REPLACE_EXISTING,
-        StandardCopyOption.ATOMIC_MOVE,
-      )
-      return true
-    } catch (_: IOException) {
-      // Some platforms reject ATOMIC_MOVE; fall back to replace.
-      Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
-      return true
+    if (!from.renameTo(to)) {
+      throw IOException("Could not rename ${from.name} to ${to.name}")
     }
+    return true
   }
 
   private fun syncParent(file: File) {

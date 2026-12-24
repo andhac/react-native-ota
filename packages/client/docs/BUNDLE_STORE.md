@@ -53,7 +53,8 @@ Every `state.json` replacement follows:
 1. Encode the full `BundleState` to bytes (whole-file replace — never patch in place).
 2. Write bytes to `state.json.tmp`.
 3. `fsync` the temp file (Android `FileDescriptor.sync()` / iOS `FileHandle.synchronize()`).
-4. Atomically rename/move temp → `state.json` (`ATOMIC_MOVE` when available).
+4. Atomically rename temp → `state.json`, replacing it. A failed rename is an error, and the old
+   file is left as it was.
 5. Best-effort parent directory sync.
 
 Readers therefore observe either the **previous** complete file or the **new** complete file — never a torn JSON document.

@@ -78,8 +78,8 @@ VERIFIED
 
 - `allowedRoot` is **mandatory** on both `verify()` and `verifySlot()`.
 - Targets are resolved with `canonicalFile` / `resolvingSymlinksInPath()`, checked against the
-  resolved root, and then **the resolved path is the one opened** (`NOFOLLOW_LINKS` / `O_NOFOLLOW`,
-  regular files only).
+  resolved root, and then **the resolved path is the one opened** (regular files only, and not a
+  symlink: iOS opens with `O_NOFOLLOW`, Android checks just before opening).
 - In `verifySlot()`, the manifest, signature, bundle and assets must resolve inside the **slot**,
   not merely inside `allowedRoot`. A symlink that stays inside the slot is allowed.
 - A missing or out-of-root path never falls through to hash/signature checks.
@@ -94,9 +94,15 @@ slashes), backslashes and NUL. Names that merely contain two dots (`image..old.p
 
 Verification reads files by path. A process that can write inside the slot **while or after** it is
 verified can swap a parent directory between the check and the open, or replace a file after it
-passed. `O_NOFOLLOW` only covers the last path component, and hard links are not detected. The
-store lives in app-private storage, so such a process already runs with the app's privileges; the
-verifier does not defend against it. Callers must not write to a slot after verifying it.
+passed. The symlink check only covers the last path component, and hard links are not detected.
+
+On Android the check and the open are two steps, because `java.nio.file` and its
+`NOFOLLOW_LINKS` need API 26. Such a process could also put a link in the last component between
+the two, which iOS's `O_NOFOLLOW` rules out. Android 7 and some Android 8 releases cache canonical
+paths for 30 seconds, so `SafeFiles.canonicalFile` empties that cache before every resolution.
+
+The store lives in app-private storage, so such a process already runs with the app's
+privileges; the verifier does not defend against it. Callers must not write to a slot after verifying it.
 
 ---
 
@@ -243,12 +249,16 @@ The dependency is `org.bouncycastle:bcprov-jdk15to18:1.87` (MIT-style licence).
   from small-order points. Making one needs control of the signing key. Signatures from a standard
   signer verify on both.
 
-## Platform limitation: Android below API 26
+## Android versions
 
-The library declares `minSdk 24`, but the store (`FileIo.kt`) and the verifier (`SafeFiles.kt`)
-use `java.nio.file`, which Android added in API 26. On API 24 and 25 these calls would raise
-`NoClassDefFoundError`. That is an `Error`, so the launch path's `catch (Exception)` does not catch
-it. **OTA updates are not supported on those versions yet.** This has not been run on a device.
+The library supports `minSdk 24`. The JVM tests run on a desktop Java, which has far more than
+Android 7, so `store-jvm` also runs [Animal Sniffer](https://www.mojohaus.org/animal-sniffer/)
+against the [API 24 signature](https://github.com/open-toast/gummy-bears): `test` fails on any
+call from the Android main sources that API 24 does not have. Core library desugaring is not
+assumed.
+
+The check does not cover how a platform method behaves, or code inside dependencies. Nothing here
+has been run on an Android 7 device or emulator.
 
 ---
 

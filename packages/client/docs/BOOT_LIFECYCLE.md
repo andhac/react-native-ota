@@ -32,7 +32,8 @@ Sources:
      rollback required → roll back, resolve again, record the restored slot
 ```
 
-It never throws.
+It never throws. On Android that includes `LinkageError`, which is what a class or method missing
+from an old Android version raises; other errors, such as `OutOfMemoryError`, still propagate.
 
 ## Promotion and `previousSlot`
 
@@ -64,6 +65,7 @@ confirmation cannot be written.
 | Promotion cannot be written | current active slot runs; update stays staged |
 | Attempt cannot be recorded, slot never confirmed | embedded |
 | Attempt cannot be recorded, slot confirmed before | that slot runs |
+| A platform class or method is missing (Android `LinkageError`) | embedded |
 
 ## Known limits
 

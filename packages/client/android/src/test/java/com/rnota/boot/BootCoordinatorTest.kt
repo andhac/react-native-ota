@@ -381,6 +381,34 @@ class BootCoordinatorTest {
     assertTrue(launch().first.notifyAppReady())
   }
 
+  /** Android only: a platform class missing on an old device surfaces as an Error. */
+  @Test
+  fun missingPlatformClass_onFirstLaunch_givesEmbedded() {
+    File(otaDir, "boot.json").delete()
+    val (coordinator, result) = launch(storeIo = MissingClassOnWrite)
+    assertEmbedded(result)
+    assertFalse(coordinator.notifyAppReady())
+  }
+
+  @Test
+  fun missingPlatformClass_withAnUpdateInstalled_givesEmbedded() {
+    confirm("rel-a")
+    assertEmbedded(launch(storeIo = MissingClassOnWrite, watchdogIo = MissingClassOnWrite).second)
+    assertEmbedded(launch(watchdogIo = MissingClassOnRead).second)
+  }
+
+  private object MissingClassOnWrite : FileIo by FileIo.DEFAULT {
+    override fun writeAtomic(
+      target: File,
+      temporary: File,
+      bytes: ByteArray,
+    ): Unit = throw NoClassDefFoundError("java/nio/file/Files")
+  }
+
+  private object MissingClassOnRead : FileIo by FileIo.DEFAULT {
+    override fun readBytes(file: File): ByteArray = throw NoClassDefFoundError("java/nio/file/Files")
+  }
+
   private fun bootFile(): File = File(otaDir, "boot.json")
 
   /** Fails reads of `boot.json`: all of them while [broken], or only read number [onlyRead]. */
