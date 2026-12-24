@@ -51,6 +51,16 @@ internal object ManifestCodec {
 
   private val POSITIVE_INTEGER = Regex("^[1-9][0-9]{0,15}$")
 
+  /** The folders Metro writes Android assets to. See BUNDLE_VERIFIER.md, "Asset paths". */
+  private val ANDROID_ASSET_FOLDER = Regex("raw|drawable-(ldpi|mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|[1-9][0-9]*dpi)")
+
+  /** Anything under `assets/`, or a file directly in one of the Android folders. */
+  private fun isAssetPath(path: String): Boolean {
+    if (path.startsWith("${OtaPaths.ASSETS_DIR_NAME}/")) return true
+    val parts = path.split('/')
+    return parts.size == 2 && ANDROID_ASSET_FOLDER.matches(parts[0])
+  }
+
   private class Invalid(
     val reason: VerificationFailureReason,
     message: String,
@@ -144,10 +154,10 @@ internal object ManifestCodec {
     for (item in items) {
       val asset = item as? JsonValue.Obj ?: invalid("asset must be object")
       val path = string(asset, "path", "asset.path")
-      if (!PathGuard.isSafeRelativePath(path) || !path.startsWith("${OtaPaths.ASSETS_DIR_NAME}/")) {
+      if (!PathGuard.isSafeRelativePath(path) || !isAssetPath(path)) {
         throw Invalid(
           VerificationFailureReason.PATH_UNSAFE,
-          "asset path is not a canonical relative path under ${OtaPaths.ASSETS_DIR_NAME}/",
+          "asset path is not a canonical relative path in an allowed folder",
         )
       }
       // Names that some file systems treat as the same must be distinct here on every platform.

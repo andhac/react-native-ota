@@ -88,8 +88,33 @@ VERIFIED
 
 ### Asset paths
 
-A manifest asset path must be a canonical `/`-separated relative path under `assets/`, otherwise
-`PATH_UNSAFE`. Rejected: empty paths, `.` or `..` segments, empty segments (so leading, trailing
+A manifest asset path must be a canonical `/`-separated relative path in one of these places,
+otherwise `PATH_UNSAFE`:
+
+| Allowed | Depth | Written by Metro for |
+|---|---|---|
+| `assets/…` | any | iOS |
+| `raw/<file>` | exactly one level | Android files that are not drawables, and `raw/keep.xml` |
+| `drawable-<density>/<file>` | exactly one level | Android images |
+
+`<density>` is `ldpi`, `mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`, or for any other scale a
+number without a leading zero followed by `dpi`. Folder names are matched exactly, including case.
+There is no bare `drawable/` and no other qualifier.
+
+The Android list is taken from react-native 0.89.1 and its packages: `getAndroidResourceFolderName`
+and `getAndroidAssetSuffix` in `@react-native/asset-utils` (`src/AndroidPathUtils.js`), and
+`getAssetDestPathAndroid`, `saveAssets` and `createKeepFileAsync` in
+`@react-native/community-cli-plugin`. A bundle loaded from a file looks for its images in these
+folders beside it (`AssetSourceResolver.drawableFolderInBundle`). Metro writes no other asset
+folder for Android. Check this again when raising the React Native version.
+
+**XML drawables do not work in an OTA bundle.** Vector drawables load only through Android's
+resource system, and a bundle loaded from a file turns every image into a file path, which the
+image library cannot decode (`ImageLoaderModule.resolveResourceSize` in react-native 0.89.1). The
+verifier accepts such a file; it will not display. Ship it in the app binary or use a bitmap. This
+comes from reading the source and has not been run on a device.
+
+Rejected in every place: empty paths, `.` or `..` segments, empty segments (so leading, trailing
 and doubled slashes), backslashes and NUL. Names that merely contain two dots (`image..old.png`)
 are valid.
 

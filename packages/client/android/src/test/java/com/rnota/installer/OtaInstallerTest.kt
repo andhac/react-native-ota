@@ -624,14 +624,17 @@ class OtaInstallerTest {
     signedBundle: ByteArray? = null,
   ): Release {
     val random = Random(id.hashCode() * 31 + sequence.toInt())
+    val assetPaths = listOf("assets/img/icon.png", "drawable-mdpi/src_icon.png", "raw/keep.xml")
     val files =
-      listOf("bundle.hbc" to random.nextBytes(BUNDLE_SIZE), "assets/img/icon.png" to random.nextBytes(100))
+      listOf("bundle.hbc" to random.nextBytes(BUNDLE_SIZE)) + assetPaths.map { it to random.nextBytes(100) }
+    val assets =
+      files.drop(1).joinToString(",") { (path, bytes) -> """{"path":"$path","sha256":"${sha256(bytes)}","size":100}""" }
     val zip = zip(files + extraInZip)
     val manifest =
       """{"schemaVersion":1,"releaseId":"$id","sequence":$sequence,"runtimeVersion":"1.0.0",""" +
         """"package":{"size":${zip.size},"sha256":"${sha256(zip)}"},""" +
         """"bundle":{"file":"bundle.hbc","sha256":"${sha256(signedBundle ?: files[0].second)}","size":$BUNDLE_SIZE},""" +
-        """"assets":[{"path":"assets/img/icon.png","sha256":"${sha256(files[1].second)}","size":100}]}"""
+        """"assets":[$assets]}"""
     val payload = CanonicalJson.encode(checkNotNull(StrictJson.parseObject(manifest.toByteArray())))
     val signer = Signature.getInstance("Ed25519")
     signer.initSign(keys.private)

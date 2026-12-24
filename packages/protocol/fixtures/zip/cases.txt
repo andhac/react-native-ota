@@ -5,6 +5,7 @@ ok-directory-order-differs.zip base.json OK
 ok-no-unix-mode.zip base.json OK
 ok-local-extra-differs.zip base.json OK
 ok-large.zip large.json OK
+ok-android-folders.zip android.json OK
 ok-python-zipfile.zip base.json OK
 extra-entry.zip base.json EXTRA_ENTRY
 extra-entry-differs-in-case.zip base.json EXTRA_ENTRY

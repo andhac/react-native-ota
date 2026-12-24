@@ -99,7 +99,7 @@ The resolver contract is therefore: **may be called once per process or once per
 │   ├── a1b2c3.../        ← slot named by release id
 │   │   ├── manifest.json ← signed metadata
 │   │   ├── bundle.hbc
-│   │   └── assets/...    ← Metro-resolved assets, mirrored layout
+│   │   └── assets/, raw/, drawable-*/  ← Metro's assets (the last two on Android)
 │   └── d4e5f6.../
 └── boot.json             ← M6's watchdog state (attempts, lastVerdict)
 ```

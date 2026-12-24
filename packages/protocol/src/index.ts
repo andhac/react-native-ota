@@ -13,7 +13,10 @@ export interface ManifestFile {
 }
 
 export interface ManifestAsset extends ManifestFile {
-  /** Relative path under `assets/`, `/` separated. */
+  /**
+   * Relative `/` separated path: under `assets/`, or a file directly in `raw/` or
+   * `drawable-<density>/`. See BUNDLE_VERIFIER.md, "Asset paths".
+   */
   readonly path: string;
 }
 
