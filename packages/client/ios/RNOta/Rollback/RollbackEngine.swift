@@ -16,9 +16,9 @@ public final class RollbackEngine: @unchecked Sendable {
 
   public func currentRollbackDecision() throws -> RollbackDecision {
     try withLock {
-      guard watchdog.requiresRollback() else { return .noAction }
+      guard try watchdog.requiresRollback() else { return .noAction }
       let state = try store.readStateStrict()
-      if interruptedTransition(state) != nil { return .noAction }
+      if try interruptedTransition(state) != nil { return .noAction }
       return decideTarget(state).decision
     }
   }
@@ -34,11 +34,11 @@ public final class RollbackEngine: @unchecked Sendable {
   public func rollbackIfNeeded() throws -> RollbackResult {
     try withLock {
       let state = try store.readStateStrict()
-      guard watchdog.requiresRollback() else {
+      guard try watchdog.requiresRollback() else {
         return noOp(decision: .noAction, reason: .notRequired, state: state)
       }
       return try applyDecision(
-        plan: interruptedTransition(state) ?? decideTarget(state),
+        plan: try interruptedTransition(state) ?? decideTarget(state),
         trigger: .watchdogRequired
       )
     }
@@ -48,7 +48,7 @@ public final class RollbackEngine: @unchecked Sendable {
   public func rollbackToPrevious() throws -> RollbackResult {
     try withLock {
       let state = try store.readStateStrict()
-      let plan = interruptedTransition(state) ?? decideTarget(state)
+      let plan = try interruptedTransition(state) ?? decideTarget(state)
       let reason: RollbackReason
       if plan.previousMissing {
         reason = .previousMissing
@@ -86,8 +86,8 @@ public final class RollbackEngine: @unchecked Sendable {
   /// A previous call may have moved the pointers and then failed to reset the watchdog. The
   /// recorded target then matches `state` exactly, and choosing again would demote the restored
   /// slot (its `previousSlot` is already cleared).
-  private func interruptedTransition(_ state: BundleState) -> TargetPlan? {
-    guard let recorded = watchdog.currentState().rollbackTarget else { return nil }
+  private func interruptedTransition(_ state: BundleState) throws -> TargetPlan? {
+    guard let recorded = try watchdog.currentState().rollbackTarget else { return nil }
     let target: String? = recorded.isEmpty ? nil : recorded
     guard state.activeSlot == target, state.pendingSlot == nil, state.previousSlot == nil else {
       return nil
@@ -140,7 +140,7 @@ public final class RollbackEngine: @unchecked Sendable {
 
     if already {
       // Still clear watchdog if it was asking for rollback or a transition is unacknowledged.
-      if watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != nil {
+      if try watchdog.requiresRollback() || watchdog.currentState().rollbackTarget != nil {
         _ = try watchdog.reset()
       }
       return RollbackResult(

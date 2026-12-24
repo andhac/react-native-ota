@@ -58,6 +58,7 @@ confirmation cannot be written.
 | Failure | Result |
 |---|---|
 | `state.json` exists but cannot be read | embedded; `boot.json` unchanged, so a due rollback stays due |
+| `boot.json` exists but cannot be read, at any point | embedded; the file is not written, even for a slot confirmed before |
 | Binary-update invalidation cannot be written | embedded; retried next launch |
 | Rollback cannot be written | embedded; retried next launch |
 | Promotion cannot be written | current active slot runs; update stays staged |

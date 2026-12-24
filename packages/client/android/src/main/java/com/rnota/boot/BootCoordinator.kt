@@ -5,6 +5,7 @@ import com.rnota.resolver.BundleResolver
 import com.rnota.resolver.ResolutionReason
 import com.rnota.rollback.RollbackEngine
 import com.rnota.store.BundleStore
+import com.rnota.watchdog.BootStateUnreadableException
 import com.rnota.watchdog.BootWatchdog
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -37,6 +38,8 @@ class BootCoordinator(
       // recovery write is not fatal.
       ignoringFailure { store.loadState() }
       try {
+        // Nothing is changed or launched while the boot history cannot be read.
+        watchdog.currentState()
         invalidateAfterBinaryUpdate()
         rollback.rollbackIfNeeded()
         // A failed promotion leaves the current slot active and the update still staged.
@@ -118,6 +121,8 @@ class BootCoordinator(
     val attempt =
       try {
         watchdog.beginBoot(slot)
+      } catch (e: BootStateUnreadableException) {
+        throw e
       } catch (_: Exception) {
         // An unrecorded crash loop can never be detected, so only a proven slot may run.
         if (watchdog.currentState().confirmedSlot != slot) {
@@ -142,9 +147,12 @@ class BootCoordinator(
 
   private fun embedded(): BundleResolution = BundleResolution.embedded(ResolutionReason.EMBEDDED)
 
+  /** An unreadable boot history is never ignored: it decides what may run. */
   private inline fun ignoringFailure(block: () -> Unit) {
     try {
       block()
+    } catch (e: BootStateUnreadableException) {
+      throw e
     } catch (_: Exception) {
       // Intentionally ignored; see the call sites.
     }

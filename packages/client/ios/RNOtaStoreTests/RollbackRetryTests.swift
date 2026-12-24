@@ -18,7 +18,7 @@ final class RollbackRetryTests: XCTestCase {
     try store.saveState(BundleState(activeSlot: "bad-active", previousSlot: "prev-ok"))
     let watchdog = makeWatchdog()
     for _ in 0..<3 { _ = try watchdog.beginBoot() }
-    XCTAssertTrue(watchdog.requiresRollback())
+    XCTAssertTrue(try watchdog.requiresRollback())
   }
 
   override func tearDownWithError() throws {
@@ -39,7 +39,7 @@ final class RollbackRetryTests: XCTestCase {
     io.failWriteWithDiskFull = true
     XCTAssertThrowsError(try engine.rollbackIfNeeded())
     XCTAssertEqual(makeStore().peekState().activeSlot, "bad-active")
-    XCTAssertTrue(makeWatchdog().requiresRollback())
+    XCTAssertTrue(try makeWatchdog().requiresRollback())
     try assertRetryRestoresPrevious()
   }
 
@@ -57,7 +57,7 @@ final class RollbackRetryTests: XCTestCase {
     XCTAssertThrowsError(try engine.rollbackIfNeeded())
     XCTAssertEqual(makeStore().peekState().activeSlot, "prev-ok")
     XCTAssertNil(makeStore().peekState().previousSlot)
-    XCTAssertTrue(makeWatchdog().requiresRollback())
+    XCTAssertTrue(try makeWatchdog().requiresRollback())
     try assertRetryOnlyAcknowledges("prev-ok")
   }
 
@@ -74,15 +74,15 @@ final class RollbackRetryTests: XCTestCase {
     let retry = try RollbackEngine(store: makeStore(), watchdog: makeWatchdog()).rollbackToPrevious()
     XCTAssertFalse(retry.performed)
     XCTAssertEqual(makeStore().peekState().activeSlot, "prev-ok")
-    XCTAssertNil(makeWatchdog().currentState().rollbackTarget)
+    XCTAssertNil(try makeWatchdog().currentState().rollbackTarget)
   }
 
   func testMarkBootSuccessfulDropsUnacknowledgedTarget() throws {
     let engine = RollbackEngine(store: makeStore(), watchdog: makeWatchdog(FailingWrites(allowed: 1)))
     XCTAssertThrowsError(try engine.rollbackIfNeeded())
     _ = try makeWatchdog().markBootSuccessful()
-    XCTAssertNil(makeWatchdog().currentState().rollbackTarget)
-    XCTAssertEqual(makeWatchdog().currentStatus(), .confirmed)
+    XCTAssertNil(try makeWatchdog().currentState().rollbackTarget)
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .confirmed)
   }
 
   func testUnacknowledgedTargetDoesNotShieldALaterUpdate() throws {
@@ -103,7 +103,7 @@ final class RollbackRetryTests: XCTestCase {
     let result = try RollbackEngine(store: makeStore(), watchdog: makeWatchdog()).rollbackIfNeeded()
     XCTAssertTrue(result.performed)
     XCTAssertEqual(makeStore().peekState().activeSlot, "prev-ok")
-    XCTAssertFalse(makeWatchdog().requiresRollback())
+    XCTAssertFalse(try makeWatchdog().requiresRollback())
   }
 
   /// Relaunch: fresh objects read everything from disk.
@@ -114,8 +114,8 @@ final class RollbackRetryTests: XCTestCase {
     XCTAssertFalse(result.performed)
     XCTAssertEqual(result.reason, .alreadyAtTarget)
     XCTAssertEqual(makeStore().peekState().activeSlot, restored)
-    XCTAssertFalse(makeWatchdog().requiresRollback())
-    XCTAssertNil(makeWatchdog().currentState().rollbackTarget)
+    XCTAssertFalse(try makeWatchdog().requiresRollback())
+    XCTAssertNil(try makeWatchdog().currentState().rollbackTarget)
     let store = makeStore()
     try store.initialize()
     XCTAssertEqual(store.currentState().activeSlot, restored)

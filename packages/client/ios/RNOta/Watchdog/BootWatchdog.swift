@@ -25,7 +25,7 @@ public final class BootWatchdog: @unchecked Sendable {
   @discardableResult
   public func beginBoot(slotId: String? = nil) throws -> BootResult {
     try withLock {
-      var previous = readStateLocked()
+      var previous = try readStateLocked()
       if let slotId, let recorded = previous.bootSlot, recorded != slotId {
         previous.status = .idle
         previous.consecutiveFailures = 0
@@ -62,7 +62,7 @@ public final class BootWatchdog: @unchecked Sendable {
   @discardableResult
   public func markBootSuccessful() throws -> BootResult {
     try withLock {
-      let previous = readStateLocked()
+      let previous = try readStateLocked()
       let next = BootState(
         schemaVersion: config.supportedSchemaVersion,
         bootAttempt: previous.bootAttempt,
@@ -79,12 +79,12 @@ public final class BootWatchdog: @unchecked Sendable {
     }
   }
 
-  public func currentStatus() -> BootStatus {
-    withLock { readStateLocked().status }
+  public func currentStatus() throws -> BootStatus {
+    try withLock { try readStateLocked().status }
   }
 
-  public func requiresRollback() -> Bool {
-    withLock { readStateLocked().status == .rollbackRequired }
+  public func requiresRollback() throws -> Bool {
+    try withLock { try readStateLocked().status == .rollbackRequired }
   }
 
   /// Durably records where a rollback is about to move the pointers (`targetSlotId` nil means
@@ -93,7 +93,7 @@ public final class BootWatchdog: @unchecked Sendable {
   /// Cleared by `reset` and `markBootSuccessful`.
   public func beginRollback(targetSlotId: String?) throws {
     try withLock {
-      var next = readStateLocked()
+      var next = try readStateLocked()
       next.schemaVersion = config.supportedSchemaVersion
       next.rollbackTarget = targetSlotId ?? ""
       try writeStateLocked(next)
@@ -106,7 +106,9 @@ public final class BootWatchdog: @unchecked Sendable {
   @discardableResult
   public func reset(forgetConfirmed: Bool = false) throws -> BootResult {
     try withLock {
-      let confirmed = forgetConfirmed ? nil : readStateLocked().confirmedSlot
+      // Read even when nothing is kept: an unreadable file must not be replaced.
+      let stored = try readStateLocked()
+      let confirmed = forgetConfirmed ? nil : stored.confirmedSlot
       let normalized = BootState(
         schemaVersion: config.supportedSchemaVersion,
         bootAttempt: 0,
@@ -122,30 +124,31 @@ public final class BootWatchdog: @unchecked Sendable {
     }
   }
 
-  public func currentState() -> BootState {
-    withLock { readStateLocked() }
+  /// Read-only snapshot. Like every call here, throws ``BootStateUnreadableError`` if the file
+  /// cannot be read.
+  public func currentState() throws -> BootState {
+    try withLock { try readStateLocked() }
   }
 
-  private func readStateLocked() -> BootState {
+  private func readStateLocked() throws -> BootState {
     if io.fileExists(bootTempFile) {
       try? io.removeItem(bootTempFile)
     }
     guard io.isFile(bootFile) else { return .empty }
+    // A file that cannot be read is not a corrupt one: writing over it would lose the counters.
+    let bytes: Data
     do {
-      let bytes = try io.readData(from: bootFile)
-      if let decoded = BootStateCodec.decode(bytes: bytes, supportedSchemaVersion: config.supportedSchemaVersion) {
-        return decoded
-      }
-      return BootState(
-        schemaVersion: config.supportedSchemaVersion,
-        lastFailureReason: .corruptBootState
-      )
+      bytes = try io.readData(from: bootFile)
     } catch {
-      return BootState(
-        schemaVersion: config.supportedSchemaVersion,
-        lastFailureReason: .corruptBootState
-      )
+      throw BootStateUnreadableError()
     }
+    if let decoded = BootStateCodec.decode(bytes: bytes, supportedSchemaVersion: config.supportedSchemaVersion) {
+      return decoded
+    }
+    return BootState(
+      schemaVersion: config.supportedSchemaVersion,
+      lastFailureReason: .corruptBootState
+    )
   }
 
   private func writeStateLocked(_ state: BootState) throws {
