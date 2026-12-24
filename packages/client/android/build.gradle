@@ -57,6 +57,10 @@ dependencies {
   // Host app supplies react-native; keep compileOnly so the library stays a stub until TurboModules land.
   compileOnly("com.facebook.react:react-android")
 
+  // Ed25519 for Android below API 33. Keep in step with store-jvm. Use the jdk15to18 build:
+  // Jetifier cannot read the multi-release classes in bcprov-jdk18on.
+  implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.jetbrains.kotlin:kotlin-test-junit:$kotlin_version")
 }

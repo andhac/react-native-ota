@@ -1,14 +1,15 @@
 package com.rnota.verifier
 
-import java.security.KeyFactory
-import java.security.PublicKey
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
+import org.bouncycastle.util.encoders.Base64
 
 /**
  * Ed25519 detached signature verification (ARCHITECTURE.md M5 / M14).
- * Uses platform `java.security` — no private keys on device.
+ *
+ * Uses BouncyCastle's lightweight API on every API level, because the platform
+ * `java.security` has no Ed25519 before Android 13. No JCA provider is registered,
+ * so the host app's security providers are unaffected. No private keys on device.
  */
 internal object Ed25519Verifier {
   /** Raw 32-byte Ed25519 public key. */
@@ -21,12 +22,12 @@ internal object Ed25519Verifier {
       return false
     }
     return try {
-      val publicKey = rawPublicKeyToPublicKey(rawPublicKey)
-      val sig = Signature.getInstance("Ed25519")
-      sig.initVerify(publicKey)
-      sig.update(message)
-      sig.verify(signature)
+      val signer = Ed25519Signer()
+      signer.init(false, Ed25519PublicKeyParameters(rawPublicKey, 0))
+      signer.update(message, 0, message.size)
+      signer.verifySignature(signature)
     } catch (_: Exception) {
+      // Includes a public key that is not a point on the curve.
       false
     }
   }
@@ -37,19 +38,8 @@ internal object Ed25519Verifier {
     if (!SIGNATURE_BASE64.matches(trimmed)) {
       return null
     }
-    return Base64.getDecoder().decode(trimmed)
+    return Base64.decode(trimmed)
   }
 
   private val SIGNATURE_BASE64 = Regex("^[A-Za-z0-9+/]{86}==$")
-
-  private fun rawPublicKeyToPublicKey(raw: ByteArray): PublicKey {
-    // PKCS#8 / X.509 wrapper for 32-byte Ed25519 public key (RFC 8410).
-    val prefix =
-      byteArrayOf(
-        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
-      )
-    val x509 = prefix + raw
-    val spec = X509EncodedKeySpec(x509)
-    return KeyFactory.getInstance("Ed25519").generatePublic(spec)
-  }
 }

@@ -30,10 +30,17 @@ public final class BootCoordinator: @unchecked Sendable {
       // recovery write is not fatal.
       _ = try? store.loadState()
       do {
+        // Nothing is changed or launched while the boot history cannot be read.
+        _ = try watchdog.currentState()
         try invalidateAfterBinaryUpdate()
         try rollback.rollbackIfNeeded()
         // A failed promotion leaves the current slot active and the update still staged.
-        try? promotePending()
+        do {
+          try promotePending()
+        } catch let error as BootStateUnreadableError {
+          // Never ignored: the boot history decides what may run.
+          throw error
+        } catch {}
         return try launch()
       } catch {
         return embedded()
@@ -48,7 +55,7 @@ public final class BootCoordinator: @unchecked Sendable {
   @discardableResult
   public func notifyAppReady() throws -> Bool {
     try withLock {
-      guard let slot = launchedSlot, watchdog.currentState().bootSlot == slot else {
+      guard let slot = launchedSlot, try watchdog.currentState().bootSlot == slot else {
         return false
       }
       try watchdog.markBootSuccessful()
@@ -85,7 +92,7 @@ public final class BootCoordinator: @unchecked Sendable {
     // confirmed, keep the last known good slot instead.
     let previous: String?
     if let active = state.activeSlot {
-      previous = active == watchdog.currentState().confirmedSlot ? active : state.previousSlot
+      previous = try active == watchdog.currentState().confirmedSlot ? active : state.previousSlot
     } else {
       previous = nil
     }
@@ -102,9 +109,11 @@ public final class BootCoordinator: @unchecked Sendable {
     let attempt: BootResult
     do {
       attempt = try watchdog.beginBoot(slotId: slot)
+    } catch let error as BootStateUnreadableError {
+      throw error
     } catch {
       // An unrecorded crash loop can never be detected, so only a proven slot may run.
-      guard watchdog.currentState().confirmedSlot == slot else { return embedded() }
+      guard try watchdog.currentState().confirmedSlot == slot else { return embedded() }
       launchedSlot = slot
       return resolution
     }
