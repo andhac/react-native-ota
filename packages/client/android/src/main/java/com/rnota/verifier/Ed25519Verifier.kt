@@ -31,13 +31,16 @@ internal object Ed25519Verifier {
     }
   }
 
-  fun decodeBase64Signature(encoded: String): ByteArray? =
-    try {
-      val bytes = Base64.getDecoder().decode(encoded.trim())
-      if (bytes.size != 64) null else bytes
-    } catch (_: Exception) {
-      null
+  /** Exactly 88 padded base64 characters, optionally surrounded by space / tab / CR / LF. */
+  fun decodeBase64Signature(encoded: String): ByteArray? {
+    val trimmed = encoded.trim { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
+    if (!SIGNATURE_BASE64.matches(trimmed)) {
+      return null
     }
+    return Base64.getDecoder().decode(trimmed)
+  }
+
+  private val SIGNATURE_BASE64 = Regex("^[A-Za-z0-9+/]{86}==$")
 
   private fun rawPublicKeyToPublicKey(raw: ByteArray): PublicKey {
     // PKCS#8 / X.509 wrapper for 32-byte Ed25519 public key (RFC 8410).

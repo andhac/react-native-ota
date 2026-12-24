@@ -111,21 +111,36 @@ enum HexUtils {
     return trimmed.lowercased()
   }
 
+  /// For signed manifest values: no surrounding whitespace is tolerated.
+  static func exactSha256Hex(_ raw: String) -> String? {
+    let digits = "0123456789abcdefABCDEF".utf8
+    guard raw.utf8.count == 64, raw.utf8.allSatisfy({ digits.contains($0) }) else { return nil }
+    return raw.lowercased()
+  }
+
   static func bytesToHex(_ bytes: Data) -> String {
     bytes.map { String(format: "%02x", $0) }.joined()
   }
 }
 
 enum PathGuard {
-  static func isUnderAllowedRoot(target: URL, allowedRoot: URL) -> Bool {
+  /// Returns `target` with symlinks resolved if it stays inside `allowedRoot`, else nil.
+  /// Callers must read the returned URL, not `target`, so the checked path is the opened one.
+  static func resolveUnderRoot(target: URL, allowedRoot: URL) -> URL? {
     let root = allowedRoot.standardizedFileURL.resolvingSymlinksInPath()
     let resolved = target.standardizedFileURL.resolvingSymlinksInPath()
-    return resolved.path.hasPrefix(root.path + "/") || resolved.path == root.path
+    guard resolved.path == root.path || resolved.path.hasPrefix(root.path + "/") else { return nil }
+    return resolved
   }
 
-  static func containsTraversalSegment(_ path: String) -> Bool {
-    path.split(separator: "/").contains { $0 == ".." } ||
-      path.split(separator: "\\").contains { $0 == ".." }
+  /// True for a canonical `/`-separated relative path. Rejects empty, `.` and `..` segments
+  /// (so also absolute paths), backslashes and NUL. Names such as `image..old.png` are valid.
+  static func isSafeRelativePath(_ path: String) -> Bool {
+    let bytes = path.utf8
+    if bytes.contains(UInt8(ascii: "\\")) || bytes.contains(0) { return false }
+    return bytes.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).allSatisfy {
+      !$0.isEmpty && !$0.elementsEqual(".".utf8) && !$0.elementsEqual("..".utf8)
+    }
   }
 }
 
@@ -140,8 +155,15 @@ enum Ed25519Verifier {
     }
   }
 
+  /// Exactly 88 padded base64 characters, optionally surrounded by space / tab / CR / LF.
   static func decodeBase64Signature(_ encoded: String) -> Data? {
-    guard let data = Data(base64Encoded: encoded.trimmingCharacters(in: .whitespacesAndNewlines)),
+    let trimmed = encoded.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n"))
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8
+    let bytes = trimmed.utf8
+    guard bytes.count == 88,
+          bytes.prefix(86).allSatisfy({ alphabet.contains($0) }),
+          bytes.suffix(2).elementsEqual("==".utf8),
+          let data = Data(base64Encoded: trimmed),
           data.count == 64
     else {
       return nil
@@ -174,7 +196,10 @@ final class BundleVerifier {
       )
     }
 
-    if !PathGuard.isUnderAllowedRoot(target: request.bundleFile, allowedRoot: request.allowedRoot) {
+    guard let bundleFile = PathGuard.resolveUnderRoot(
+      target: request.bundleFile,
+      allowedRoot: request.allowedRoot
+    ) else {
       return .rejected(
         reason: .pathUnsafe,
         expectedSha256Hex: expectedHash,
@@ -183,8 +208,7 @@ final class BundleVerifier {
     }
 
     let fm = FileManager.default
-    var isDirectory: ObjCBool = false
-    if !fm.fileExists(atPath: request.bundleFile.path, isDirectory: &isDirectory) {
+    if !fm.fileExists(atPath: bundleFile.path) {
       return .rejected(
         reason: .bundleMissing,
         expectedSha256Hex: expectedHash,
@@ -192,7 +216,7 @@ final class BundleVerifier {
       )
     }
 
-    if isDirectory.boolValue {
+    if !SafeFiles.isRegularFile(bundleFile) {
       return .rejected(
         reason: .bundleUnreadable,
         expectedSha256Hex: expectedHash,
@@ -200,7 +224,7 @@ final class BundleVerifier {
       )
     }
 
-    if !fm.isReadableFile(atPath: request.bundleFile.path) {
+    if !fm.isReadableFile(atPath: bundleFile.path) {
       return .rejected(
         reason: .bundleUnreadable,
         expectedSha256Hex: expectedHash,
@@ -210,7 +234,7 @@ final class BundleVerifier {
 
     let sizeBytes: Int64
     do {
-      let attrs = try fm.attributesOfItem(atPath: request.bundleFile.path)
+      let attrs = try fm.attributesOfItem(atPath: bundleFile.path)
       sizeBytes = (attrs[.size] as? NSNumber)?.int64Value ?? 0
     } catch {
       return .rejected(
@@ -246,7 +270,7 @@ final class BundleVerifier {
       return manifestResult
     }
 
-    guard let actualHashBytes = hashFile(at: request.bundleFile) else {
+    guard let actualHashBytes = hashFile(at: bundleFile) else {
       return .rejected(
         reason: .bundleUnreadable,
         expectedSha256Hex: expectedHash,
@@ -280,7 +304,8 @@ final class BundleVerifier {
     runningRuntimeVersion: String? = nil,
     signatureBase64: String? = nil
   ) -> VerificationResult {
-    if !PathGuard.isUnderAllowedRoot(target: slotDirectory, allowedRoot: allowedRoot) {
+    // Everything inside the slot is bounded by the slot itself.
+    guard let slot = PathGuard.resolveUnderRoot(target: slotDirectory, allowedRoot: allowedRoot) else {
       return .rejected(
         reason: .pathUnsafe,
         message: "Slot directory is outside allowed root"
@@ -289,11 +314,16 @@ final class BundleVerifier {
 
     var isDirectory: ObjCBool = false
     let fm = FileManager.default
-    if !fm.fileExists(atPath: slotDirectory.path, isDirectory: &isDirectory) || !isDirectory.boolValue {
+    if !fm.fileExists(atPath: slot.path, isDirectory: &isDirectory) || !isDirectory.boolValue {
       return .rejected(reason: .bundleMissing, message: "Slot directory does not exist")
     }
 
-    let manifestFile = slotDirectory.appendingPathComponent(OtaPaths.manifestFileName)
+    guard let manifestFile = PathGuard.resolveUnderRoot(
+      target: slot.appendingPathComponent(OtaPaths.manifestFileName),
+      allowedRoot: slot
+    ) else {
+      return .rejected(reason: .pathUnsafe, message: "manifest.json escapes the slot")
+    }
     let (parsed, parseFailure) = parseManifest(manifestFile)
     if let parseFailure { return parseFailure }
 
@@ -305,7 +335,16 @@ final class BundleVerifier {
       )
     }
 
-    let signatureFile = slotDirectory.appendingPathComponent("\(OtaPaths.manifestFileName).sig")
+    guard let signatureFile = PathGuard.resolveUnderRoot(
+      target: slot.appendingPathComponent("\(OtaPaths.manifestFileName).sig"),
+      allowedRoot: slot
+    ) else {
+      return .rejected(
+        reason: .pathUnsafe,
+        expectedSha256Hex: parsed!.bundleSha256Hex,
+        message: "Detached signature escapes the slot"
+      )
+    }
     let sigEncoded = signatureBase64 ?? readSignatureSidecar(signatureFile)
     guard let sigEncoded, !sigEncoded.isEmpty else {
       return .rejected(
@@ -335,23 +374,20 @@ final class BundleVerifier {
       )
     }
 
-    if let running = runningRuntimeVersion,
-       let manifestRuntime = parsed!.runtimeVersion,
-       manifestRuntime != running
-    {
+    if let running = runningRuntimeVersion, !matchesRuntime(parsed!.runtimeVersion, running) {
       return .rejected(
         reason: .runtimeMismatch,
         expectedSha256Hex: parsed!.bundleSha256Hex,
-        message: "runtimeVersion mismatch: manifest=\(manifestRuntime) running=\(running)"
+        message: "runtimeVersion mismatch: manifest=\(parsed!.runtimeVersion ?? "none") running=\(running)"
       )
     }
 
-    let bundleFile = slotDirectory.appendingPathComponent(OtaPaths.bundleFileName)
+    let bundleFile = slot.appendingPathComponent(OtaPaths.bundleFileName)
     let bundleResult = verify(
       VerificationRequest(
         bundleFile: bundleFile,
         expectedSha256Hex: parsed!.bundleSha256Hex,
-        allowedRoot: allowedRoot
+        allowedRoot: slot
       )
     )
     if !bundleResult.isVerified {
@@ -359,8 +395,8 @@ final class BundleVerifier {
     }
 
     for asset in parsed!.assets {
-      let assetFile = slotDirectory.appendingPathComponent(asset.relativePath)
-      if !PathGuard.isUnderAllowedRoot(target: assetFile, allowedRoot: slotDirectory) {
+      let assetFile = slot.appendingPathComponent(asset.relativePath)
+      if PathGuard.resolveUnderRoot(target: assetFile, allowedRoot: slot) == nil {
         return .rejected(
           reason: .pathUnsafe,
           expectedSha256Hex: asset.sha256Hex,
@@ -371,7 +407,7 @@ final class BundleVerifier {
         VerificationRequest(
           bundleFile: assetFile,
           expectedSha256Hex: asset.sha256Hex,
-          allowedRoot: slotDirectory
+          allowedRoot: slot
         )
       )
       if !assetResult.isVerified {
@@ -403,12 +439,35 @@ final class BundleVerifier {
     expectedHash: String,
     sizeBytes: Int64
   ) -> VerificationResult? {
-    guard let manifestFile = request.manifestFile else { return nil }
-    let hasSigInput = request.detachedSignatureBase64 != nil || !request.trustedPublicKeys.isEmpty
-    if !hasSigInput { return nil }
+    let wantsSignedManifest =
+      request.manifestFile != nil ||
+      request.detachedSignatureBase64 != nil ||
+      !request.trustedPublicKeys.isEmpty
+    if !wantsSignedManifest { return nil }
 
-    let fm = FileManager.default
-    if !fm.fileExists(atPath: manifestFile.path) {
+    guard let requested = request.manifestFile else {
+      return .rejected(
+        reason: .manifestMissing,
+        expectedSha256Hex: expectedHash,
+        bundleSizeBytes: sizeBytes
+      )
+    }
+    guard let manifestFile = PathGuard.resolveUnderRoot(target: requested, allowedRoot: request.allowedRoot),
+          let signatureFile = PathGuard.resolveUnderRoot(
+            target: manifestFile.deletingLastPathComponent()
+              .appendingPathComponent("\(manifestFile.lastPathComponent).sig"),
+            allowedRoot: request.allowedRoot
+          )
+    else {
+      return .rejected(
+        reason: .pathUnsafe,
+        expectedSha256Hex: expectedHash,
+        bundleSizeBytes: sizeBytes,
+        message: "Manifest or signature path is outside allowed root"
+      )
+    }
+
+    if !SafeFiles.isRegularFile(manifestFile) {
       return .rejected(
         reason: .manifestMissing,
         expectedSha256Hex: expectedHash,
@@ -416,8 +475,6 @@ final class BundleVerifier {
       )
     }
 
-    let signatureFile = manifestFile.deletingLastPathComponent()
-      .appendingPathComponent("\(manifestFile.lastPathComponent).sig")
     let (parsed, parseFailure) = parseManifest(manifestFile)
     if let parseFailure {
       return VerificationResult(
@@ -478,10 +535,7 @@ final class BundleVerifier {
       )
     }
 
-    if let running = request.runningRuntimeVersion,
-       let manifestRuntime = manifest.runtimeVersion,
-       manifestRuntime != running
-    {
+    if let running = request.runningRuntimeVersion, !matchesRuntime(manifest.runtimeVersion, running) {
       return .rejected(
         reason: .runtimeMismatch,
         expectedSha256Hex: expectedHash,
@@ -494,27 +548,30 @@ final class BundleVerifier {
   }
 
   private func hashFile(at url: URL) -> Data? {
-    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    guard let handle = SafeFiles.openRegularFile(url) else { return nil }
     defer { try? handle.close() }
 
     var hasher = SHA256()
-    while true {
-      let chunk = try? handle.read(upToCount: chunkSizeBytes)
-      guard let chunk, !chunk.isEmpty else { break }
-      hasher.update(data: chunk)
+    do {
+      while let chunk = try handle.read(upToCount: chunkSizeBytes), !chunk.isEmpty {
+        hasher.update(data: chunk)
+      }
+    } catch {
+      return nil
     }
     return Data(hasher.finalize())
   }
 
   private func readSignatureSidecar(_ signatureFile: URL) -> String? {
-    guard let data = try? Data(contentsOf: signatureFile),
-          let text = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-          !text.isEmpty
-    else {
-      return nil
-    }
-    return text
+    guard let data = SafeFiles.readData(signatureFile) else { return nil }
+    let text = String(decoding: data, as: UTF8.self)
+      .trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n"))
+    return text.isEmpty ? nil : text
+  }
+
+  /// Exact comparison (not canonical equivalence), as on Android. A missing value never matches.
+  private func matchesRuntime(_ manifest: String?, _ running: String) -> Bool {
+    manifest?.utf8.elementsEqual(running.utf8) ?? false
   }
 
   private func verifySignatureWithAnyKey(
