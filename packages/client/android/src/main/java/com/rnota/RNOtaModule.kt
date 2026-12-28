@@ -19,6 +19,7 @@ internal class RNOtaModule(
       // The runtime the host's RNOta.bundleFile() uses: there is one per process.
       runtime = { RNOta.runtime(context) },
       emit = { emitOnInstallProgress(Arguments.makeNativeMap(it)) },
+      reload = RNOta.reloader(),
     )
 
   override fun install(
@@ -42,6 +43,10 @@ internal class RNOtaModule(
 
   override fun notifyAppReady(promise: Promise) {
     bridge.notifyAppReady { settle(promise, it) }
+  }
+
+  override fun applyUpdate(promise: Promise) {
+    bridge.applyUpdate { settle(promise, it) }
   }
 
   override fun rollbackToEmbedded(promise: Promise) {

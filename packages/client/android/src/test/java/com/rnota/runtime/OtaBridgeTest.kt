@@ -248,6 +248,57 @@ class OtaBridgeTest {
 
   // region helpers
 
+  @Test
+  fun applyUpdate_answersBeforeItReloads() {
+    val runtime = runtime()
+    runtime.launchBundlePath()
+    val order = CopyOnWriteArrayList<String>()
+    val reloaded = CountDownLatch(1)
+    val bridge =
+      OtaBridge({ runtime }, {}, reload = {
+        order.add("reload")
+        reloaded.countDown()
+      })
+    stage("rel-a", 1)
+
+    bridge.applyUpdate { order.add("answer ${it.getOrThrow()}") }
+
+    assertTrue(reloaded.await(WAIT_MILLIS, TimeUnit.MILLISECONDS))
+    assertEquals(listOf("answer true", "reload"), order.toList())
+  }
+
+  @Test
+  fun applyUpdate_doesNothingWithoutSomethingToApplyOrAWayToReload() {
+    val runtime = runtime()
+    runtime.launchBundlePath()
+    var reloads = 0
+    val now = Executor { it.run() }
+    val able = OtaBridge({ runtime }, {}, control = now, reload = { reloads++ })
+    val unable = OtaBridge({ runtime }, {}, control = now)
+
+    assertEquals(false, answer<Result<Boolean>> { able.applyUpdate(it) }.getOrThrow())
+    stage("rel-a", 1)
+    assertEquals(false, answer<Result<Boolean>> { unable.applyUpdate(it) }.getOrThrow())
+    assertEquals(0, reloads)
+  }
+
+  @Test
+  fun afterAReload_theEarlierBridgeNeitherConfirmsNorReloads() {
+    val runtime = runtime()
+    stage("rel-a", 1)
+    runtime.launchBundlePath()
+    var reloads = 0
+    val earlier = OtaBridge({ runtime }, {}, reload = { reloads++ })
+    runtime.launchBundlePath()
+    val later = OtaBridge({ runtime }, {})
+    stage("rel-b", 2)
+
+    assertEquals(false, answer<Result<Boolean>> { earlier.notifyAppReady(it) }.getOrThrow())
+    assertEquals(false, answer<Result<Boolean>> { earlier.applyUpdate(it) }.getOrThrow())
+    assertEquals(true, answer<Result<Boolean>> { later.notifyAppReady(it) }.getOrThrow())
+    assertEquals(0, reloads)
+  }
+
   private fun bridge(
     installs: Executor? = null,
     run: (OtaRuntime, ReleaseOffer, DownloadCancellation, (InstallProgress) -> Unit) -> InstallResult,

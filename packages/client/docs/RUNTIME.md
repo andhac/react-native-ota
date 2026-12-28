@@ -3,8 +3,8 @@
 > The host app's way in: reads the native configuration, owns the one Bundle Store, Watchdog, Boot
 > Coordinator and Installer of the process, and answers which bundle to load.\
 > JavaScript reaches it through the `RNOta` TurboModule (see [JS_API.md](JS_API.md)).
-> **Only partly tried** (see Known limits): one update has run on an Android phone and on the iOS
-> simulator, no rollback of an update, and nothing on an iPhone, so do not ship it before the device
+> **Only partly tried** (see Known limits): updates and rollbacks have run on one Android phone and
+> on the iOS simulator, nothing on an iPhone or on Android below 17, so do not ship it before those
 > checks.
 
 Sources:
@@ -38,6 +38,20 @@ getDefaultReactHost(
 )
 ```
 
+Or, to apply a release without restarting the app (`applyUpdate` in [JS_API.md](JS_API.md)), use
+this host **instead**, without `bundleFile`:
+
+```kotlin
+override val reactHost: ReactHost by lazy {
+  RNOta.reactHost(applicationContext, PackageList(this).packages)
+}
+```
+
+It builds the host as `getDefaultReactHost` does, with a bundle loader that asks again each time
+JavaScript loads, so every reload is a new launch. It uses React Native APIs marked
+`@UnstableReactNativeAPI`, all in `OtaReactHost.kt`, checked with 0.89.1 only. Options of
+`getDefaultReactHost` other than the main module path are not offered.
+
 iOS, the React Native factory delegate:
 
 ```swift
@@ -52,8 +66,8 @@ override func bundleURL() -> URL? {
 
 | | Android | iOS |
 |---|---|---|
-| Asked | once per process; the answer is kept | at start and at every reload |
-| Update or retreat takes effect | next process start | next start or reload |
+| Asked | with `bundleFile`, once per process; with `reactHost`, at every load | at start and at every reload |
+| Update or retreat takes effect | next process start; with `reactHost`, also at a reload | next start or reload |
 | OTA directory | `noBackupFilesDir/ota` | `Application Support/ota`, excluded from backup |
 | Debug build | debuggable flag | `DEBUG` compile condition |
 
@@ -110,8 +124,12 @@ the whole configuration.
 
 - **To settle before production:** a background start that creates the React host but never calls
   `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
-- One update has been installed, started and confirmed, on an Android phone and on the iOS
-  simulator. No installed update has been rolled back on either.
+- The [manual update tests](../../../example/MANUAL_TESTS.md) passed in release builds on an Android
+  phone and on the iOS simulator: install and start; a release that throws was rolled back on the
+  third launch and then refused; rollback to the previous release and to the embedded bundle; a bad
+  signature, another runtime version, a stopped server and a cancel each left the running release
+  alone, and the two interrupted downloads resumed; a new build number ran the embedded bundle; a
+  reload kept the old bundle on Android and applied the new one on iOS.
   - Android: the [example app](../../../example) builds in release (React Native 0.89.1, Android
     Gradle plugin 9.2.1, arm64) and starts on one phone with Android 17. Without a key OTA is off and
     says why; with one, `getCurrentRelease` and `notifyAppReady` answer, also with minification on.

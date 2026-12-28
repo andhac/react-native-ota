@@ -3,7 +3,8 @@ import Foundation
 /// Runs one launch: decides the bundle and keeps the Store, Watchdog and Rollback Engine in step.
 ///
 /// The host calls ``prepareLaunch()`` once for every JavaScript instance it starts, before loading
-/// the bundle, and sends that instance's `notifyAppReady` to the same coordinator.
+/// the bundle, and sends that instance's `notifyAppReady` to the same coordinator, with the
+/// ``launchCount`` it read while running, so that an earlier instance cannot confirm a later one.
 ///
 /// Every change to the slot pointers happens under this object's lock: launches, retreats and the
 /// installer's staging step, so that none of them can overwrite another. Keep one per process.
@@ -23,6 +24,14 @@ final class BootCoordinator: @unchecked Sendable {
 
   /// Every slot handed to the host in this process. An earlier instance may still be reading one.
   private var launchedSlots = Set<String>()
+
+  private var launches = 0
+
+  /// Grows with every ``prepareLaunch()``: it tells one JavaScript instance from the next.
+  var launchCount: Int { withLock { launches } }
+
+  /// Staged slots a reload has been granted for.
+  private var reloadedFor = Set<String>()
 
   /// Cancels the install that is running, if any.
   private var installCancellation: DownloadCancellation?
@@ -44,6 +53,7 @@ final class BootCoordinator: @unchecked Sendable {
   /// completed, the result is the embedded bundle.
   func prepareLaunch() -> BundleResolution {
     withLock {
+      launches += 1
       launchedSlot = nil
       // Recovery drops dangling references. Every later step re-reads the disk, so a failed
       // recovery write is not fatal.
@@ -69,16 +79,34 @@ final class BootCoordinator: @unchecked Sendable {
 
   /// Confirms that the bundle from the latest ``prepareLaunch()`` started successfully.
   ///
-  /// Returns false, and writes nothing, for an embedded launch or when the slot is no longer
-  /// the one being watched. Throws if the confirmation cannot be persisted.
+  /// Returns false, and writes nothing, for an embedded launch, when the slot is no longer
+  /// the one being watched, or when `launch` is not the latest one. Throws if the confirmation
+  /// cannot be persisted.
   @discardableResult
-  func notifyAppReady() throws -> Bool {
+  func notifyAppReady(launch: Int? = nil) throws -> Bool {
     try withLock {
+      if let launch, launch != launches { return false }
       guard let slot = launchedSlot, try watchdog.currentState().bootSlot == slot else {
         return false
       }
       try watchdog.markBootSuccessful()
       return true
+    }
+  }
+
+  /// Whether the instance of `launch` should load JavaScript again: true when the next
+  /// ``prepareLaunch()`` is to run something else, a staged release or the outcome of a retreat.
+  /// A staged slot is granted once, so that a launch which cannot promote it cannot loop.
+  /// Throws if the state cannot be read.
+  func requestReload(launch: Int) throws -> Bool {
+    try withLock {
+      // No launch yet means the host never asked for a bundle, so a reload would not either.
+      guard launch != 0, launch == launches else { return false }
+      let state = try store.readStateStrict()
+      let pending = state.pendingSlot
+      if (pending ?? state.activeSlot) == launchedSlot { return false }
+      guard let pending else { return true }
+      return reloadedFor.insert(pending).inserted
     }
   }
 

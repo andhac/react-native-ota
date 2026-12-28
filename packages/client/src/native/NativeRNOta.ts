@@ -45,6 +45,8 @@ export interface Spec extends TurboModule {
   rollbackToPrevious(): Promise<boolean>;
   /** Null when OTA is off in this app. */
   getCurrentRelease(): Promise<NativeCurrentRelease | null>;
+  /** Reloads JavaScript when that would run another release; answers before it does. */
+  applyUpdate(): Promise<boolean>;
   readonly onInstallProgress: CodegenTypes.EventEmitter<NativeInstallProgress>;
 }
 

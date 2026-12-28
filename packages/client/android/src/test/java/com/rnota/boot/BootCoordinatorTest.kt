@@ -430,6 +430,73 @@ class BootCoordinatorTest {
   }
 
   /** `rel-b` is active, `rel-a` is the fallback and the watchdog requires a rollback. */
+  // A reload is another prepareLaunch on the coordinator the process already has.
+
+  @Test
+  fun reload_runsTheStagedSlot_andCountsAnAttemptForIt() {
+    confirm("rel-a")
+    val (coordinator, _) = launch()
+    assertTrue(coordinator.notifyAppReady(coordinator.launchCount))
+    stage("rel-b")
+    assertTrue(coordinator.requestReload(coordinator.launchCount))
+
+    assertOta("rel-b", coordinator.prepareLaunch())
+    assertEquals("rel-b", watchdog().currentState().bootSlot)
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+  }
+
+  @Test
+  fun releaseThatCrashesAfterAReload_rollsBack() {
+    confirm("rel-a")
+    val (coordinator, _) = launch()
+    assertTrue(coordinator.notifyAppReady())
+    stage("rel-b")
+
+    // The reload is the first attempt, the start after the crash the second.
+    assertOta("rel-b", coordinator.prepareLaunch())
+    assertOta("rel-b", launch().second)
+
+    assertOta("rel-a", launch().second)
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun anEarlierInstance_cannotConfirmTheReleaseOfALaterOne() {
+    confirm("rel-a")
+    val (coordinator, _) = launch()
+    val earlier = coordinator.launchCount
+    stage("rel-b")
+    coordinator.prepareLaunch()
+
+    assertFalse(coordinator.notifyAppReady(earlier))
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+    assertEquals("rel-a", watchdog().currentState().confirmedSlot)
+    assertTrue(coordinator.notifyAppReady(coordinator.launchCount))
+    assertEquals("rel-b", watchdog().currentState().confirmedSlot)
+  }
+
+  @Test
+  fun reload_isGrantedOnlyWhenItWouldRunSomethingElse() {
+    val (coordinator, _) = launch()
+    assertFalse(coordinator.requestReload(coordinator.launchCount))
+    stage("rel-a")
+    assertFalse(coordinator.requestReload(coordinator.launchCount - 1))
+    assertTrue(coordinator.requestReload(coordinator.launchCount))
+    // A launch that could not promote it would leave it staged: asking again would loop.
+    assertFalse(coordinator.requestReload(coordinator.launchCount))
+    coordinator.prepareLaunch()
+    assertFalse(coordinator.requestReload(coordinator.launchCount))
+    coordinator.rollbackToEmbedded()
+    assertTrue(coordinator.requestReload(coordinator.launchCount))
+  }
+
+  @Test
+  fun noReload_beforeTheHostAskedForABundle() {
+    stage("rel-a")
+    assertFalse(BootCoordinator(store(), watchdog()).requestReload(0))
+  }
+
   private fun makeRollbackDue() {
     confirm("rel-a")
     stage("rel-b")

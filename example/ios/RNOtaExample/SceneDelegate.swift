@@ -17,6 +17,7 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
       return
     }
 
+    _ = Self.reloadTestHook
     dependencyProvider = RCTAppDependencyProvider()
     reactNativeFactory = RCTReactNativeFactory(delegate: self)
     window = UIWindow(windowScene: windowScene)
@@ -38,6 +39,22 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
 
    
   }
+
+  /// A test hook, as a release build has no way to reload JavaScript:
+  /// `xcrun simctl spawn booted notifyutil -p com.rnota.example.reload`
+  /// Added once, however many scenes connect.
+  private static let reloadTestHook: Void = {
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      nil,
+      { _, _, _, _, _ in
+        DispatchQueue.main.async { RCTTriggerReloadCommandListeners("rnota-example test hook") }
+      },
+      "com.rnota.example.reload" as CFString,
+      nil,
+      .deliverImmediately
+    )
+  }()
 
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     RCTLinkingManager.scene(scene, openURLContexts: URLContexts)

@@ -368,6 +368,69 @@ final class BootCoordinatorTests: XCTestCase {
   }
 
   /// Commits a slot and marks it pending, as the Update Manager will.
+  // A reload is another prepareLaunch on the coordinator the process already has.
+
+  func testReloadRunsTheStagedSlotAndCountsAnAttemptForIt() throws {
+    try confirm("rel-a")
+    let (coordinator, _) = try launch()
+    XCTAssertTrue(try coordinator.notifyAppReady(launch: coordinator.launchCount))
+    try stage("rel-b")
+    XCTAssertTrue(try coordinator.requestReload(launch: coordinator.launchCount))
+
+    assertOta("rel-b", coordinator.prepareLaunch())
+    XCTAssertEqual(try makeWatchdog().currentState().bootSlot, "rel-b")
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .pending)
+    assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
+  }
+
+  func testReleaseThatCrashesAfterAReloadRollsBack() throws {
+    try confirm("rel-a")
+    let (coordinator, _) = try launch()
+    XCTAssertTrue(try coordinator.notifyAppReady())
+    try stage("rel-b")
+
+    // The reload is the first attempt, the start after the crash the second.
+    assertOta("rel-b", coordinator.prepareLaunch())
+    assertOta("rel-b", try launch().1)
+
+    assertOta("rel-a", try launch().1)
+    assertPointers(active: "rel-a", pending: nil, previous: nil)
+  }
+
+  func testAnEarlierInstanceCannotConfirmTheReleaseOfALaterOne() throws {
+    try confirm("rel-a")
+    let (coordinator, _) = try launch()
+    let earlier = coordinator.launchCount
+    try stage("rel-b")
+    _ = coordinator.prepareLaunch()
+
+    XCTAssertFalse(try coordinator.notifyAppReady(launch: earlier))
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .pending)
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-a")
+    XCTAssertTrue(try coordinator.notifyAppReady(launch: coordinator.launchCount))
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-b")
+  }
+
+  func testReloadIsGrantedOnlyWhenItWouldRunSomethingElse() throws {
+    let (coordinator, _) = try launch()
+    XCTAssertFalse(try coordinator.requestReload(launch: coordinator.launchCount))
+    try stage("rel-a")
+    XCTAssertFalse(try coordinator.requestReload(launch: coordinator.launchCount - 1))
+    XCTAssertTrue(try coordinator.requestReload(launch: coordinator.launchCount))
+    // A launch that could not promote it would leave it staged: asking again would loop.
+    XCTAssertFalse(try coordinator.requestReload(launch: coordinator.launchCount))
+    _ = coordinator.prepareLaunch()
+    XCTAssertFalse(try coordinator.requestReload(launch: coordinator.launchCount))
+    try coordinator.rollbackToEmbedded()
+    XCTAssertTrue(try coordinator.requestReload(launch: coordinator.launchCount))
+  }
+
+  func testNoReloadBeforeTheHostAskedForABundle() throws {
+    try stage("rel-a")
+    let coordinator = BootCoordinator(store: makeStore(), watchdog: makeWatchdog())
+    XCTAssertFalse(try coordinator.requestReload(launch: 0))
+  }
+
   private func stage(_ slotId: String) throws {
     let store = makeStore()
     try store.createSlot(slotId)

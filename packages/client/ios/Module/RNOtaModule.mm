@@ -1,6 +1,7 @@
 // The TurboModule `RNOta`. It only converts between React Native and the Swift side. Kept outside
 // ios/RNOta, which the Swift package builds without React Native.
 #import <React/RCTInvalidating.h>
+#import <React/RCTReloadCommand.h>
 #import <RNOtaSpec/RNOtaSpec.h>
 
 // The Swift half's Objective-C header: its path depends on how CocoaPods links the pod.
@@ -33,9 +34,16 @@ static NSString *const kRNOtaError = @"OTA_NATIVE";
 {
   if (self = [super init]) {
     __weak RNOtaModule *weakSelf = self;
-    _bridge = [[RNOtaBridgeFacade alloc] initWithProgress:^(NSDictionary *progress) {
-      [weakSelf emitOnInstallProgress:progress];
-    }];
+    _bridge = [[RNOtaBridgeFacade alloc]
+        initWithProgress:^(NSDictionary *progress) {
+          [weakSelf emitOnInstallProgress:progress];
+        }
+        reload:^{
+          // React Native asks for the bundle URL again, which is what picks the new release.
+          dispatch_async(dispatch_get_main_queue(), ^{
+            RCTTriggerReloadCommandListeners(@"react-native-ota: apply update");
+          });
+        }];
   }
   return self;
 }
@@ -63,6 +71,13 @@ static NSString *const kRNOtaError = @"OTA_NATIVE";
 - (void)notifyAppReady:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   [_bridge notifyAppReady:^(BOOL value, NSError *error) {
+    error ? reject(kRNOtaError, error.localizedDescription, error) : resolve(@(value));
+  }];
+}
+
+- (void)applyUpdate:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_bridge applyUpdate:^(BOOL value, NSError *error) {
     error ? reject(kRNOtaError, error.localizedDescription, error) : resolve(@(value));
   }];
 }

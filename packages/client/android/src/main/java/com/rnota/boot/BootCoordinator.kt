@@ -18,7 +18,8 @@ import kotlin.concurrent.withLock
  * Runs one launch: decides the bundle and keeps the Store, Watchdog and Rollback Engine in step.
  *
  * The host calls [prepareLaunch] once for every JavaScript instance it starts, before loading
- * the bundle, and sends that instance's `notifyAppReady` to the same coordinator.
+ * the bundle, and sends that instance's `notifyAppReady` to the same coordinator, with the
+ * [launchCount] it read while running, so that an earlier instance cannot confirm a later one.
  *
  * Every change to the slot pointers happens under this object's lock: launches, retreats and the
  * installer's staging step, so that none of them can overwrite another. Keep one per process.
@@ -42,6 +43,15 @@ internal class BootCoordinator(
   internal val launchedSlotId: String?
     get() = lock.withLock { launchedSlot }
 
+  private var launches = 0
+
+  /** Grows with every [prepareLaunch]: it tells one JavaScript instance from the next. */
+  internal val launchCount: Int
+    get() = lock.withLock { launches }
+
+  /** Staged slots a reload has been granted for. */
+  private val reloadedFor = mutableSetOf<String>()
+
   /** Cancels the install that is running, if any. */
   private var installCancellation: DownloadCancellation? = null
 
@@ -57,6 +67,7 @@ internal class BootCoordinator(
    */
   fun prepareLaunch(): BundleResolution =
     lock.withLock {
+      launches++
       launchedSlot = null
       try {
         // Recovery drops dangling references. Every later step re-reads the disk, so a failed
@@ -80,17 +91,35 @@ internal class BootCoordinator(
   /**
    * Confirms that the bundle from the latest [prepareLaunch] started successfully.
    *
-   * Returns false, and writes nothing, for an embedded launch or when the slot is no longer
-   * the one being watched. Throws if the confirmation cannot be persisted.
+   * Returns false, and writes nothing, for an embedded launch, when the slot is no longer
+   * the one being watched, or when [launch] is not the latest one. Throws if the confirmation
+   * cannot be persisted.
    */
-  fun notifyAppReady(): Boolean =
+  fun notifyAppReady(launch: Int? = null): Boolean =
     lock.withLock {
+      if (launch != null && launch != launches) return false
       val slot = launchedSlot ?: return false
       if (watchdog.currentState().bootSlot != slot) {
         return false
       }
       watchdog.markBootSuccessful()
       true
+    }
+
+  /**
+   * Whether the instance of [launch] should load JavaScript again: true when the next
+   * [prepareLaunch] is to run something else, a staged release or the outcome of a retreat.
+   * A staged slot is granted once, so that a launch which cannot promote it cannot loop.
+   * Throws if the state cannot be read.
+   */
+  fun requestReload(launch: Int): Boolean =
+    lock.withLock {
+      // No launch yet means the host never asked for a bundle, so a reload would not either.
+      if (launch == 0 || launch != launches) return false
+      val state = store.readStateStrict()
+      val pending = state.pendingSlot
+      if ((pending ?: state.activeSlot) == launchedSlot) return false
+      pending == null || reloadedFor.add(pending)
     }
 
   /**
