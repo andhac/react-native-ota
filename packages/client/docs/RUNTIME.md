@@ -145,10 +145,13 @@ the whole configuration.
 
 ## Known limits
 
-- **Background starts:** the iOS detection has been run on the simulator only. Some starts that nobody sees are still counted: a Samsung phone opens a freshly
-  installed app on a hidden screen for a moment and stops it, which looks like a normal start (seen
-  only after a fresh install, when nothing is downloaded yet). Closing the app twice before it says
-  ready still counts too. A release that fails only in background starts is not rolled back by them.
+- **Background starts:** the iOS detection has been run on the simulator only. Some starts that
+  nobody sees are still counted: on Android, one with no activity and an importance from 126 to 299,
+  as a process that the system or another app holds may report; a Samsung phone opening a freshly
+  installed app on a hidden screen for a moment, which looks like a normal start (seen only after a
+  fresh install, when nothing is downloaded yet); and closing the app twice before it says ready.
+  Every start opens a new trial, for a confirmed release too, so two counted starts that never say
+  ready roll it back. A release that fails only in background starts is not rolled back by them.
 - The [manual update tests](../../../example/MANUAL_TESTS.md) passed in release builds on an Android
   phone and on the iOS simulator: install and start; a release that throws was rolled back on the
   third launch and then refused; rollback to the previous release and to the embedded bundle; a bad
