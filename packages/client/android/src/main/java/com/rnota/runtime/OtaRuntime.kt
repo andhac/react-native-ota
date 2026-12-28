@@ -82,6 +82,8 @@ internal class OtaRuntime private constructor(
         }
         require(app.binaryVersion.isNotBlank()) { "the binary version is unknown" }
         val config = OtaSettings.parse(app.settings, app.isDebugBuild)
+        val reportsDisabled = OtaSettings.reportsDisabled(app.settings)
+        val reports = ReportStore(app.otaDirectory, disabled = reportsDisabled)
         val store = BundleStore(
             BundleStoreConfig(
               app.otaDirectory,
@@ -90,12 +92,14 @@ internal class OtaRuntime private constructor(
           )
         // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
         guarded(log, "store") { store.initialize() }
+        // What an earlier build kept goes now, not only if JavaScript asks about reports.
+        if (reportsDisabled) guarded(log, "reports") { reports.write(null) }
         val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
         OtaRuntime(
           config,
           BootCoordinator(store, watchdog),
           app.binaryVersion,
-          ReportStore(app.otaDirectory),
+          reports,
           app.isDebugBuild,
           app.isBackground,
           log,

@@ -100,6 +100,31 @@ final class OtaRuntimeTests: XCTestCase {
 
   // MARK: - Launch
 
+  func testReportsAreDisabledOnlyWhenTheBuildSaysSo() throws {
+    let key = OtaSettings.disableReports
+    XCTAssertFalse(try OtaSettings.reportsDisabled(settings()))
+    XCTAssertFalse(try OtaSettings.reportsDisabled(settings([key: "false"])))
+    XCTAssertTrue(try OtaSettings.reportsDisabled(settings([key: NSNumber(value: true)])))
+    XCTAssertTrue(try OtaSettings.reportsDisabled(settings([key: "true"])))
+    XCTAssertThrowsError(try OtaSettings.reportsDisabled(settings([key: "yes"])))
+  }
+
+  func testDisabledReportsDeleteAnEarlierBuildsAndUpdatesStillWork() throws {
+    try stage("rel-a", 1)
+    let kept = otaDir.appendingPathComponent("reports.json")
+    try Data("{}".utf8).write(to: kept)
+
+    let runtime = try XCTUnwrap(runtime(values: settings([OtaSettings.disableReports: "true"])))
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
+    XCTAssertThrowsError(try runtime.reports.read())
+    XCTAssertEqual(runtime.launchBundleURL()?.lastPathComponent, "bundle.hbc")
+  }
+
+  func testAWrongReportsSettingLeavesOtaOff() {
+    XCTAssertNil(runtime(values: settings([OtaSettings.disableReports: "no"])))
+  }
+
   func testLaunchWithNothingDownloadedUsesTheAppBundle() throws {
     XCTAssertNil(try XCTUnwrap(runtime()).launchBundleURL())
     XCTAssertEqual(log, [])

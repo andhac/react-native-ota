@@ -159,6 +159,21 @@ start-up with the right setting:** a call without `reports` turns them off and d
 waiting and the client id. While they are off nothing is collected or sent, and no client id exists.
 The address must be `https`; plain `http` is accepted for `localhost` and `127.0.0.1` only.
 
+### Building without reports
+
+A build of the app can switch reports off for good, with a
+[native setting](RUNTIME.md#settings): `com.rnota.disableReports` in the Android manifest,
+`RNOtaDisableReports` in Info.plist.
+
+```xml
+<meta-data android:name="com.rnota.disableReports" android:value="true" />
+```
+
+In such a build `configure` may still say `reports`: nothing is collected, stored or sent, no client
+id is made, and what an earlier build kept is deleted at start-up. Updates work as before. The setting
+is part of the app, so JavaScript delivered by an update cannot change it. It switches off this
+library's reports only, not requests that the app's own code makes.
+
 ### What is sent
 
 A `POST` of JSON, answered by any 2xx:

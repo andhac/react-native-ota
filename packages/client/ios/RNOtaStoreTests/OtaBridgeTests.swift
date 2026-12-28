@@ -50,6 +50,19 @@ final class OtaBridgeTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: otaDir.appendingPathComponent("reports.json").path))
   }
 
+  func testReportsDisabledInTheBuildCannotBeReadOrStoredAndUpdatesStillAnswer() throws {
+    let runtime = try runtime([OtaSettings.disableReports: "true"])
+    let bridge = OtaBridge(runtime: { runtime }, emit: { _ in })
+
+    XCTAssertEqual(try (answer { bridge.writeReports("{}", done: $0) }).get(), false)
+    let stored: Result<String?, Error> = try answer { bridge.readReports($0) }
+    XCTAssertThrowsError(try stored.get())
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: otaDir.appendingPathComponent("reports.json").path))
+    let current: OtaBridge.Answer? = try answer { bridge.currentRelease($0) }
+    XCTAssertNotNil(current)
+  }
+
   func testInstallPassesTheOfferOnUnchangedAndReportsTheResult() throws {
     let offers = Collected<ReleaseOffer>()
     let bridge = try bridge { _, received, _, _ in
@@ -296,15 +309,15 @@ final class OtaBridgeTests: XCTestCase {
     return try waiting.take()
   }
 
-  private func runtime() throws -> OtaRuntime {
+  private func runtime(_ more: [String: Any] = [:]) throws -> OtaRuntime {
     let environment = OtaEnvironment(
       otaDirectory: otaDir,
       binaryVersion: "1.0+1",
       isDebugBuild: false,
-      settings: [
+      settings: more.merging([
         OtaSettings.publicKeys: String(repeating: "ab", count: 32),
         OtaSettings.runtimeVersion: "1.0.0",
-      ]
+      ]) { extra, _ in extra }
     )
     return try XCTUnwrap(OtaRuntime.create(environment: { environment }, log: { _ in }))
   }

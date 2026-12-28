@@ -65,6 +65,8 @@ final class OtaRuntime: @unchecked Sendable {
         throw OtaSettings.Invalid("the binary version is unknown")
       }
       let config = try OtaSettings.parse(app.settings, isDebugBuild: app.isDebugBuild)
+      let reportsDisabled = try OtaSettings.reportsDisabled(app.settings)
+      let reports = ReportStore(directory: app.otaDirectory, disabled: reportsDisabled)
       let store = BundleStore(
         config: BundleStoreConfig(
           otaDirectory: app.otaDirectory,
@@ -73,12 +75,16 @@ final class OtaRuntime: @unchecked Sendable {
       )
       // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
       do { try store.initialize() } catch { log("OTA store failed: \(error)") }
+      // What an earlier build kept goes now, not only if JavaScript asks about reports.
+      if reportsDisabled {
+        do { _ = try reports.write(nil) } catch { log("OTA reports failed: \(error)") }
+      }
       let watchdog = BootWatchdog(config: BootWatchdogConfig(otaDirectory: app.otaDirectory))
       return OtaRuntime(
         config: config,
         coordinator: BootCoordinator(store: store, watchdog: watchdog),
         binaryVersion: app.binaryVersion,
-        reports: ReportStore(directory: app.otaDirectory),
+        reports: reports,
         isDebugBuild: app.isDebugBuild,
         isBackground: app.isBackground
       )

@@ -32,6 +32,22 @@ class ReportStoreTest {
   }
 
   @Test
+  fun switchedOffInTheBuild_keepsNothing_andDeletesWhatAnEarlierBuildKept() {
+    val off = ReportStore(directory, disabled = true)
+    assertFalse(off.write("{}"))
+    assertFalse(file.exists())
+
+    ReportStore(directory).write("kept")
+    assertThrows(IllegalStateException::class.java) { off.read() }
+    assertFalse(file.exists())
+
+    ReportStore(directory).write("kept")
+    assertFalse(off.write("new"))
+    assertFalse(file.exists())
+    assertTrue(off.write(null))
+  }
+
+  @Test
   fun deletingWhenThereIsNothing_isNotAFailure() {
     assertTrue(ReportStore(directory).write(null))
   }

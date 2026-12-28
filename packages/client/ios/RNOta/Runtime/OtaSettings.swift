@@ -14,6 +14,7 @@ enum OtaSettings {
   static let freeSpaceReserveMiB = "RNOtaFreeSpaceReserveMiB"
   static let minimumSequence = "RNOtaMinimumSequence"
   static let allowInsecureHttp = "RNOtaAllowInsecureHttp"
+  static let disableReports = "RNOtaDisableReports"
 
   private static let mib: Int64 = 1024 * 1024
   private static let largestMiB: Int64 = 1024 * 1024
@@ -38,6 +39,11 @@ enum OtaSettings {
     config.insecureHttpLoopbackOnly = !isDebugBuild
     if let problem = config.problem() { throw Invalid(problem) }
     return config
+  }
+
+  /// A build of the app that never sends usage reports, whatever its JavaScript says.
+  static func reportsDisabled(_ values: [String: Any]) throws -> Bool {
+    try boolean(values, disableReports) ?? false
   }
 
   /// An array of keys, or one string with commas between them.

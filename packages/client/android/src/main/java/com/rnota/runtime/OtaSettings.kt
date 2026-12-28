@@ -17,6 +17,7 @@ internal object OtaSettings {
   const val FREE_SPACE_RESERVE_MIB = "com.rnota.freeSpaceReserveMiB"
   const val MINIMUM_SEQUENCE = "com.rnota.minimumSequence"
   const val ALLOW_INSECURE_HTTP = "com.rnota.allowInsecureHttp"
+  const val DISABLE_REPORTS = "com.rnota.disableReports"
 
   private const val MIB = 1024L * 1024
   private const val LARGEST_MIB = 1024L * 1024
@@ -47,6 +48,9 @@ internal object OtaSettings {
     config.problem()?.let { throw IllegalArgumentException(it) }
     return config
   }
+
+  /** A build of the app that never sends usage reports, whatever its JavaScript says. */
+  fun reportsDisabled(values: Map<String, Any?>): Boolean = boolean(values, DISABLE_REPORTS) ?: false
 
   private fun string(
     values: Map<String, Any?>,

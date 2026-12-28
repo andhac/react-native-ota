@@ -226,6 +226,12 @@ The server prints each report on a `report:` line. Start from a fresh install.
   that runs again.
 - Publish, **Sync**, **Roll back to previous**, reopen: no `rolled_back`.
 
+- Reports off by configuration: remove `reports` from `src/otaConfig.ts`, build, **Sync**: no
+  `report:` line, also after reopening.
+- Reports off in the build: put `reports` back and set `com.rnota.disableReports` (Android manifest)
+  or `RNOtaDisableReports` (Info.plist) to true, build over the app that had reports on. **Sync** and
+  reopen: the update is applied as usual, no `report:` line arrives, and `reports.json` is gone.
+
 ## Looking at logs
 
 Android:

@@ -7,6 +7,7 @@ import com.rnota.watchdog.BootWatchdog
 import com.rnota.watchdog.BootWatchdogConfig
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -162,6 +163,34 @@ class OtaRuntimeTest {
     val rebuilt = runtime(values = settings(OtaSettings.RUNTIME_VERSION to "2.0.0"))!!
 
     assertNull(rebuilt.launchBundlePath())
+  }
+
+  @Test
+  fun reportsDisabled_isOffUnlessTheBuildSaysSo() {
+    assertFalse(OtaSettings.reportsDisabled(settings()))
+    assertFalse(OtaSettings.reportsDisabled(settings(OtaSettings.DISABLE_REPORTS to "false")))
+    assertTrue(OtaSettings.reportsDisabled(settings(OtaSettings.DISABLE_REPORTS to true)))
+    assertTrue(OtaSettings.reportsDisabled(settings(OtaSettings.DISABLE_REPORTS to "true")))
+    assertThrows(IllegalArgumentException::class.java) {
+      OtaSettings.reportsDisabled(settings(OtaSettings.DISABLE_REPORTS to "yes"))
+    }
+  }
+
+  @Test
+  fun create_withReportsDisabled_deletesAnEarlierBuildsReports_andStillUpdates() {
+    stage("rel-a", 1)
+    val kept = File(otaDir, "reports.json").apply { writeText("{}") }
+
+    val runtime = runtime(values = settings(OtaSettings.DISABLE_REPORTS to "true"))!!
+
+    assertFalse(kept.exists())
+    assertThrows(IllegalStateException::class.java) { runtime.reports.read() }
+    assertTrue(runtime.launchBundlePath()!!.endsWith("bundle.hbc"))
+  }
+
+  @Test
+  fun create_withAWrongReportsSetting_leavesOtaOff() {
+    assertNull(runtime(values = settings(OtaSettings.DISABLE_REPORTS to "no")))
   }
 
   @Test

@@ -28,6 +28,21 @@ final class ReportStoreTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
   }
 
+  func testSwitchedOffInTheBuildKeepsNothingAndDeletesWhatAnEarlierBuildKept() throws {
+    let off = ReportStore(directory: directory, disabled: true)
+    XCTAssertFalse(try off.write("{}"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+
+    _ = try ReportStore(directory: directory).write("kept")
+    XCTAssertThrowsError(try off.read())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+
+    _ = try ReportStore(directory: directory).write("kept")
+    XCTAssertFalse(try off.write("new"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    XCTAssertTrue(try off.write(nil))
+  }
+
   func testDeletingWhenThereIsNothingIsNotAFailure() throws {
     XCTAssertTrue(try ReportStore(directory: directory).write(nil))
   }

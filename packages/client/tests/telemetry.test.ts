@@ -33,14 +33,20 @@ function device() {
   const server = { offers: 'rel_1' as string | null, events: 202 };
   const posts: ReportBatch[] = [];
   const answers = { install: 'STAGED' };
+  /** A build of the app with reports switched off: native deletes the file and will not read it. */
+  const build = { reportsDisabled: false };
   const listeners = new Set<(event: NativeInstallProgress) => void>();
 
   const mocks = {
     getCurrentRelease: vi.fn(async (): Promise<typeof ota | null> => ({ ...ota })),
-    readReports: vi.fn(async () => disk.text),
+    readReports: vi.fn(async () => {
+      if (!build.reportsDisabled) return disk.text;
+      disk.text = null;
+      throw new Error('usage reports are switched off in this build');
+    }),
     writeReports: vi.fn(async (text: string | null) => {
-      disk.text = text;
-      return true;
+      disk.text = build.reportsDisabled ? null : text;
+      return !build.reportsDisabled || text === null;
     }),
     install: vi.fn(
       async (release: { releaseId: string }, requestId: string): Promise<NativeInstallResult> => {
@@ -131,7 +137,10 @@ function device() {
     return client;
   }
 
-  return { disk, ota, server, posts, answers, mocks, native, fetch, start, reported, stageThen };
+  return {
+    ...{ disk, ota, server, posts, answers, build, mocks, native, fetch },
+    ...{ start, reported, stageThen },
+  };
 }
 
 afterEach(() => {
@@ -171,6 +180,29 @@ describe('usage reports are off', () => {
     await settle();
     expect(phone.reported()).not.toContain('offered:rel_1');
     expect(phone.posts[0]!.client_id).not.toBe(first);
+  });
+
+  it('in a build with reports switched off, whatever its JavaScript asks for', async () => {
+    const phone = device();
+    phone.server.events = 500;
+    await (await phone.start()).sync();
+    await settle();
+    expect(phone.disk.text).not.toBeNull();
+    phone.posts.length = 0;
+    phone.mocks.writeReports.mockClear();
+    phone.build.reportsDisabled = true;
+    phone.server.offers = 'rel_2';
+
+    const client = await phone.start();
+    client.configure({ ...off, reports: { url: 'https://elsewhere.example.com/e' } });
+    await settle();
+    await expect(client.sync()).resolves.toMatchObject({ status: 'staged', releaseId: 'rel_2' });
+    await expect(client.rollbackToPrevious()).resolves.toBe(true);
+    await settle();
+
+    expect(phone.posts).toEqual([]);
+    expect(phone.mocks.writeReports).not.toHaveBeenCalled();
+    expect(phone.disk.text).toBeNull();
   });
 
   it('and nothing is written by a send that was still under way', async () => {
