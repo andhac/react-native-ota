@@ -45,6 +45,15 @@ internal class BootCoordinator(
 
   private var launches = 0
 
+  /**
+   * False for a launch that began in the background and has not been seen: no boot attempt is open
+   * for it, so the release is not blamed for how it ends. See [becameVisible].
+   */
+  private var launchCounted = true
+
+  /** JavaScript said it was ready while the launch was still uncounted. */
+  private var readyWhileUncounted = false
+
   /** Grows with every [prepareLaunch]: it tells one JavaScript instance from the next. */
   internal val launchCount: Int
     get() = lock.withLock { launches }
@@ -64,11 +73,19 @@ internal class BootCoordinator(
   /**
    * Returns the bundle to load. Never throws: if a step that protects the app cannot be
    * completed, the result is the embedded bundle.
+   *
+   * [isBackground] answers true only when nobody can see the app: a start by a service, a
+   * broadcast or a job. Such a start loads the same bundle and opens no boot attempt, so that a
+   * release is not rolled back for a start the user never saw; [becameVisible] opens it. It is
+   * asked under the lock, so that the app cannot come on screen unnoticed in between. No answer
+   * means the start is counted: an uncounted crash loop is never detected.
    */
-  fun prepareLaunch(): BundleResolution =
+  fun prepareLaunch(isBackground: () -> Boolean = { false }): BundleResolution =
     lock.withLock {
       launches++
       launchedSlot = null
+      launchCounted = true
+      readyWhileUncounted = false
       try {
         // Recovery drops dangling references. Every later step re-reads the disk, so a failed
         // recovery write is not fatal.
@@ -79,7 +96,7 @@ internal class BootCoordinator(
         rollback.rollbackIfNeeded()
         // A failed promotion leaves the current slot active and the update still staged.
         ignoringFailure { promotePending() }
-        launch()
+        if (runCatching(isBackground).getOrDefault(false)) launchUncounted() else launch()
       } catch (_: Exception) {
         embedded()
       } catch (_: LinkageError) {
@@ -94,17 +111,49 @@ internal class BootCoordinator(
    * Returns false, and writes nothing, for an embedded launch, when the slot is no longer
    * the one being watched, or when [launch] is not the latest one. Throws if the confirmation
    * cannot be persisted.
+   *
+   * Also false while the launch is uncounted. It is then confirmed by [becameVisible].
    */
   fun notifyAppReady(launch: Int? = null): Boolean =
     lock.withLock {
       if (launch != null && launch != launches) return false
       val slot = launchedSlot ?: return false
+      if (!launchCounted) {
+        readyWhileUncounted = true
+        return false
+      }
       if (watchdog.currentState().bootSlot != slot) {
         return false
       }
       watchdog.markBootSuccessful()
       true
     }
+
+  /**
+   * The app is on screen. Opens the boot attempt that a background launch left out, so that a
+   * release which fails once seen is counted from here; if JavaScript already said it was ready,
+   * that is confirmed at once, unless a retreat has just become due. Does nothing for a launch
+   * that was counted from the start. Never throws: when the boot history cannot be read or
+   * written, the attempt stays open to be made at the next visible moment.
+   */
+  fun becameVisible() {
+    lock.withLock {
+      if (launchCounted) return
+      val slot = launchedSlot ?: return
+      try {
+        // After a retreat this process still runs the old release, which is no longer on trial.
+        if (store.readStateStrict().activeSlot == slot) {
+          val attempt = watchdog.beginBoot(slot)
+          if (readyWhileUncounted && !attempt.requiresRollback) {
+            watchdog.markBootSuccessful()
+          }
+        }
+        launchCounted = true
+      } catch (_: Exception) {
+        // Tried again at the next visible moment.
+      }
+    }
+  }
 
   /**
    * Whether the instance of [launch] should load JavaScript again: true when the next
@@ -249,6 +298,19 @@ internal class BootCoordinator(
     }
 
     launched(slot)
+    return resolution
+  }
+
+  /**
+   * The launch of a background start: the same bundle, and nothing recorded. A retreat that was
+   * due has been made already, as launches that were seen decided it.
+   */
+  private fun launchUncounted(): BundleResolution {
+    val resolution = resolver.resolve()
+    val slot = resolution.slotId ?: return resolution
+    if (watchdog.requiresRollback()) return embedded()
+    launched(slot)
+    launchCounted = false
     return resolution
   }
 

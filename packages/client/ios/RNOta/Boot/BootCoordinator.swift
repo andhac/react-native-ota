@@ -27,6 +27,13 @@ final class BootCoordinator: @unchecked Sendable {
 
   private var launches = 0
 
+  /// False for a launch that began in the background and has not been seen: no boot attempt is open
+  /// for it, so the release is not blamed for how it ends. See ``becameVisible()``.
+  private var launchCounted = true
+
+  /// JavaScript said it was ready while the launch was still uncounted.
+  private var readyWhileUncounted = false
+
   /// Grows with every ``prepareLaunch()``: it tells one JavaScript instance from the next.
   var launchCount: Int { withLock { launches } }
 
@@ -51,10 +58,18 @@ final class BootCoordinator: @unchecked Sendable {
 
   /// Returns the bundle to load. Never throws: if a step that protects the app cannot be
   /// completed, the result is the embedded bundle.
-  func prepareLaunch() -> BundleResolution {
+  ///
+  /// `isBackground` answers true only when nobody can see the app. Such a start loads the same
+  /// bundle and opens no boot attempt, so that a release is not rolled back for a start the user
+  /// never saw; ``becameVisible()`` opens it. It is asked under the lock, so that the app cannot
+  /// come on screen unnoticed in between. When in doubt it must answer false: an uncounted crash
+  /// loop is never detected.
+  func prepareLaunch(isBackground: () -> Bool = { false }) -> BundleResolution {
     withLock {
       launches += 1
       launchedSlot = nil
+      launchCounted = true
+      readyWhileUncounted = false
       // Recovery drops dangling references. Every later step re-reads the disk, so a failed
       // recovery write is not fatal.
       _ = try? store.loadState()
@@ -70,7 +85,7 @@ final class BootCoordinator: @unchecked Sendable {
           // Never ignored: the boot history decides what may run.
           throw error
         } catch {}
-        return try launch()
+        return try isBackground() ? launchUncounted() : launch()
       } catch {
         return embedded()
       }
@@ -82,15 +97,43 @@ final class BootCoordinator: @unchecked Sendable {
   /// Returns false, and writes nothing, for an embedded launch, when the slot is no longer
   /// the one being watched, or when `launch` is not the latest one. Throws if the confirmation
   /// cannot be persisted.
+  ///
+  /// Also false while the launch is uncounted. It is then confirmed by ``becameVisible()``.
   @discardableResult
   func notifyAppReady(launch: Int? = nil) throws -> Bool {
     try withLock {
       if let launch, launch != launches { return false }
-      guard let slot = launchedSlot, try watchdog.currentState().bootSlot == slot else {
+      guard let slot = launchedSlot else { return false }
+      if !launchCounted {
+        readyWhileUncounted = true
         return false
       }
+      guard try watchdog.currentState().bootSlot == slot else { return false }
       try watchdog.markBootSuccessful()
       return true
+    }
+  }
+
+  /// The app is on screen. Opens the boot attempt that a background launch left out, so that a
+  /// release which fails once seen is counted from here; if JavaScript already said it was ready,
+  /// that is confirmed at once, unless a retreat has just become due. Does nothing for a launch
+  /// that was counted from the start. When the boot history cannot be read or written, the attempt
+  /// stays open to be made at the next visible moment.
+  func becameVisible() {
+    withLock {
+      guard !launchCounted, let slot = launchedSlot else { return }
+      do {
+        // After a retreat this process still runs the old release, which is no longer on trial.
+        if try store.readStateStrict().activeSlot == slot {
+          let attempt = try watchdog.beginBoot(slotId: slot)
+          if readyWhileUncounted && !attempt.requiresRollback {
+            try watchdog.markBootSuccessful()
+          }
+        }
+        launchCounted = true
+      } catch {
+        // Tried again at the next visible moment.
+      }
     }
   }
 
@@ -230,6 +273,17 @@ final class BootCoordinator: @unchecked Sendable {
     }
 
     launched(slot)
+    return resolution
+  }
+
+  /// The launch of a background start: the same bundle, and nothing recorded. A retreat that was
+  /// due has been made already, as launches that were seen decided it.
+  private func launchUncounted() throws -> BundleResolution {
+    let resolution = resolver.resolve()
+    guard let slot = resolution.slotId else { return resolution }
+    if try watchdog.requiresRollback() { return embedded() }
+    launched(slot)
+    launchCounted = false
     return resolution
   }
 

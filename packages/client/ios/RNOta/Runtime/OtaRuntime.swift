@@ -7,6 +7,9 @@ struct OtaEnvironment {
   var binaryVersion: String
   var isDebugBuild: Bool
   var settings: [String: Any]
+  /// True only when this start is certainly in the background. Asked for each JavaScript instance;
+  /// a platform that cannot tell answers false, and the start is counted.
+  var isBackground: () -> Bool = { false }
 }
 
 /// The OTA objects of one process. The host's launch code and the native module share it;
@@ -17,10 +20,18 @@ final class OtaRuntime: @unchecked Sendable {
   /// As the platform reports it, without the runtime version the store remembers with it.
   let binaryVersion: String
   private let isDebugBuild: Bool
+  private let isBackground: () -> Bool
   private let lock = NSLock()
   private var created: OtaInstaller?
 
-  private init(config: InstallerConfig, coordinator: BootCoordinator, binaryVersion: String, isDebugBuild: Bool) {
+  private init(
+    config: InstallerConfig,
+    coordinator: BootCoordinator,
+    binaryVersion: String,
+    isDebugBuild: Bool,
+    isBackground: @escaping () -> Bool
+  ) {
+    self.isBackground = isBackground
     self.config = config
     self.coordinator = coordinator
     self.binaryVersion = binaryVersion
@@ -64,7 +75,8 @@ final class OtaRuntime: @unchecked Sendable {
         config: config,
         coordinator: BootCoordinator(store: store, watchdog: watchdog),
         binaryVersion: app.binaryVersion,
-        isDebugBuild: app.isDebugBuild
+        isDebugBuild: app.isDebugBuild,
+        isBackground: app.isBackground
       )
     } catch {
       log("OTA set-up failed: \(error)")
@@ -77,8 +89,14 @@ final class OtaRuntime: @unchecked Sendable {
   func launchBundleURL() -> URL? {
     // Debug builds load from Metro, and a notifyAppReady from there must not confirm a slot.
     if isDebugBuild { return nil }
-    let resolution = coordinator.prepareLaunch()
+    let resolution = coordinator.prepareLaunch(isBackground: isBackground)
     guard resolution.source == .ota, let path = resolution.bundlePath else { return nil }
     return URL(fileURLWithPath: path, isDirectory: false)
+  }
+
+  /// The app came on screen: see ``BootCoordinator/becameVisible()``.
+  func becameVisible() {
+    if isDebugBuild { return }
+    coordinator.becameVisible()
   }
 }

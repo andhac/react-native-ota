@@ -358,13 +358,14 @@ final class BootCoordinatorTests: XCTestCase {
   private func launch(
     version: String = "1.0.0",
     storeIo: FileIo = RealFileIo(),
-    watchdogIo: FileIo = RealFileIo()
+    watchdogIo: FileIo = RealFileIo(),
+    background: Bool = false
   ) -> (BootCoordinator, BundleResolution) {
     let coordinator = BootCoordinator(
       store: makeStore(storeIo, version: version),
       watchdog: makeWatchdog(watchdogIo)
     )
-    return (coordinator, coordinator.prepareLaunch())
+    return (coordinator, coordinator.prepareLaunch(isBackground: { background }))
   }
 
   /// Commits a slot and marks it pending, as the Update Manager will.
@@ -429,6 +430,191 @@ final class BootCoordinatorTests: XCTestCase {
     try stage("rel-a")
     let coordinator = BootCoordinator(store: makeStore(), watchdog: makeWatchdog())
     XCTAssertFalse(try coordinator.requestReload(launch: 0))
+  }
+
+  // A start nobody can see opens no boot attempt.
+
+  func testBackgroundStartLoadsTheStagedBundleAndRecordsNothing() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    let before = try makeWatchdog().currentState()
+
+    assertOta("rel-b", launch(background: true).1)
+
+    assertPointers(active: "rel-b", pending: nil, previous: "rel-a")
+    XCTAssertEqual(try makeWatchdog().currentState(), before)
+  }
+
+  func testBackgroundStartOfTheEmbeddedBundleChangesNothing() throws {
+    let (coordinator, result) = launch(background: true)
+    assertEmbedded(result)
+    coordinator.becameVisible()
+    XCTAssertEqual(try makeWatchdog().currentState().bootAttempt, 0)
+  }
+
+  func testBackgroundStartsAddNoFailureAndLeaveNoAttemptOpen() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+
+    for _ in 0..<5 { assertOta("rel-b", launch(background: true).1) }
+
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .confirmed)
+    XCTAssertEqual(try makeWatchdog().currentState().consecutiveFailures, 0)
+  }
+
+  func testAnUnconfirmedVisibleStartCountsOnceHoweverManyBackgroundStartsFollow() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    for _ in 0..<3 { _ = launch(background: true) }
+    XCTAssertEqual(try makeWatchdog().currentState().consecutiveFailures, 0)
+
+    _ = launch()
+
+    XCTAssertEqual(try makeWatchdog().currentState().consecutiveFailures, 1)
+  }
+
+  func testReleaseThatKeepsFailingVisiblyRollsBackWithBackgroundStartsInBetween() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    _ = launch(background: true)
+    _ = launch()
+    _ = launch(background: true)
+
+    assertOta("rel-a", launch().1)
+
+    assertPointers(active: "rel-a", pending: nil, previous: nil)
+  }
+
+  func testBackgroundStartMakesARetreatThatIsDue() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    _ = launch()
+    _ = try makeWatchdog().beginBoot(slotId: "rel-b")
+    XCTAssertTrue(try makeWatchdog().requiresRollback())
+
+    assertOta("rel-a", launch(background: true).1)
+
+    assertPointers(active: "rel-a", pending: nil, previous: nil)
+  }
+
+  func testBackgroundStartThatComesOnScreenIsCountedOnceFromThen() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    let attempts = try makeWatchdog().currentState().bootAttempt
+    let (coordinator, _) = launch(background: true)
+
+    coordinator.becameVisible()
+    coordinator.becameVisible()
+
+    let state = try makeWatchdog().currentState()
+    XCTAssertEqual(state.bootAttempt, attempts + 1)
+    XCTAssertEqual(state.status, .pending)
+    XCTAssertEqual(state.bootSlot, "rel-b")
+  }
+
+  func testBackgroundStartThatComesOnScreenAndDiesIsRolledBack() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    launch(background: true).0.becameVisible()
+    _ = launch()
+
+    assertOta("rel-a", launch().1)
+  }
+
+  func testReadyInTheBackgroundConfirmsOnlyOnceTheAppIsSeen() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    let (coordinator, _) = launch(background: true)
+
+    XCTAssertFalse(try coordinator.notifyAppReady())
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-a")
+    coordinator.becameVisible()
+
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .confirmed)
+    XCTAssertEqual(try makeWatchdog().currentState().confirmedSlot, "rel-b")
+  }
+
+  func testBackgroundStartSeenBeforeItIsReadyConfirmsAsUsual() throws {
+    try stage("rel-a")
+    let (coordinator, _) = launch(background: true)
+    coordinator.becameVisible()
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .pending)
+
+    XCTAssertTrue(try coordinator.notifyAppReady())
+
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .confirmed)
+  }
+
+  func testReadyInTheBackgroundDoesNotClearARetreatThatBecomesDue() throws {
+    try confirm("rel-a")
+    try stage("rel-b")
+    _ = launch()
+    _ = launch()
+    let (coordinator, _) = launch(background: true)
+    XCTAssertFalse(try coordinator.notifyAppReady())
+
+    // Seeing it counts the second failed start, which decides the retreat.
+    coordinator.becameVisible()
+
+    XCTAssertEqual(try makeWatchdog().currentStatus(), .rollbackRequired)
+  }
+
+  func testBecameVisibleDoesNothingForACountedLaunch() throws {
+    try stage("rel-a")
+    let (coordinator, _) = launch()
+    let state = try makeWatchdog().currentState()
+
+    coordinator.becameVisible()
+
+    XCTAssertEqual(try makeWatchdog().currentState(), state)
+  }
+
+  func testBecameVisibleThatCannotReadTheHistoryIsTriedAgain() throws {
+    try stage("rel-a")
+    let io = UnreadableBoot()
+    io.broken = false
+    let (coordinator, _) = launch(watchdogIo: io, background: true)
+
+    io.broken = true
+    coordinator.becameVisible()
+    XCTAssertEqual(try makeWatchdog().currentState().bootAttempt, 0)
+    io.broken = false
+    coordinator.becameVisible()
+
+    XCTAssertEqual(try makeWatchdog().currentState().bootAttempt, 1)
+  }
+
+  func testBecameVisibleAfterARetreatRecordsNothing() throws {
+    try confirm("rel-a")
+    let (coordinator, _) = launch(background: true)
+    try coordinator.rollbackToEmbedded()
+    let state = try makeWatchdog().currentState()
+
+    coordinator.becameVisible()
+
+    XCTAssertEqual(try makeWatchdog().currentState(), state)
+  }
+
+  func testTheAppComingOnScreenWhileTheQuestionIsAskedIsNotMissed() throws {
+    try stage("rel-a")
+    let coordinator = BootCoordinator(store: makeStore(), watchdog: makeWatchdog())
+    let done = DispatchSemaphore(value: 0)
+
+    _ = coordinator.prepareLaunch {
+      // It has to wait for the launch: asked outside the lock it would find nothing to open.
+      Thread.detachNewThread {
+        coordinator.becameVisible()
+        done.signal()
+      }
+      _ = done.wait(timeout: .now() + 0.2)
+      return true
+    }
+    XCTAssertEqual(done.wait(timeout: .now() + 10), .success)
+
+    XCTAssertEqual(try makeWatchdog().currentState().bootAttempt, 1)
   }
 
   private func stage(_ slotId: String) throws {
