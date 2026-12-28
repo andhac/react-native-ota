@@ -410,6 +410,7 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
     expect(mocks.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
       fetch.mock.invocationCallOrder[0]!,
@@ -454,7 +455,21 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
+  });
+
+  it('says when the release is required, and leaves the reload to the app', async () => {
+    const { native, mocks } = fakeNative();
+    const required = respond(updateBody({ mandatory: true }));
+
+    await expect(client(native, required).sync()).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: false,
+      mandatory: true,
+    });
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
   });
 
   it('reports why a release was not installed', async () => {
@@ -492,11 +507,17 @@ describe('sync', () => {
     const second = ota.sync();
     installing.resolve(result('STAGED'));
 
-    await expect(first).resolves.toEqual({ status: 'staged', releaseId: 'rel_1', applying: false });
+    await expect(first).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: false,
+      mandatory: false,
+    });
     await expect(second).resolves.toEqual({
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
     expect(fetch).toHaveBeenCalledOnce();
     expect(native.install).toHaveBeenCalledOnce();
@@ -518,6 +539,7 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
       confirmError: 'Error: disk full',
     });
   });
@@ -565,6 +587,7 @@ describe('applying without a restart', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: true,
+      mandatory: false,
     });
     expect(mocks.applyUpdate).toHaveBeenCalledOnce();
   });

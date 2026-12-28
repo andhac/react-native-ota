@@ -91,9 +91,15 @@ export type SyncResult = {
   | { readonly status: 'upToDate' }
   /**
    * Verified and staged. With `applying`, JavaScript is about to reload into it; otherwise it
-   * runs at the next launch.
+   * runs at the next launch. With `mandatory`, the server marks the release as required: show the
+   * user that they have to update, and call `applyUpdate` when they agree.
    */
-  | { readonly status: 'staged'; readonly releaseId: string; readonly applying: boolean }
+  | {
+      readonly status: 'staged';
+      readonly releaseId: string;
+      readonly applying: boolean;
+      readonly mandatory: boolean;
+    }
   /** The server asks for a retreat. Nothing applies it: the app decides. */
   | { readonly status: 'rollbackRequested'; readonly toRelease: string }
   | { readonly status: 'checkFailed'; readonly failure: CheckFailure }

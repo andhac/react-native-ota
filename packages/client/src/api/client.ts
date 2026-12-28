@@ -132,11 +132,11 @@ export function createOtaClient({ native, platform, fetch }: ClientDependencies)
         ? { status: 'upToDate' }
         : { status: 'checkFailed', failure: found.failure };
     }
-    const releaseId = found.release.id;
+    const { id: releaseId, mandatory } = found.release;
     const result = await ota.install(found.release, options);
     if (result.code === 'ALREADY_ACTIVE') return { status: 'upToDate' };
     return result.ok
-      ? { status: 'staged', releaseId, applying: false }
+      ? { status: 'staged', releaseId, applying: false, mandatory }
       : { status: 'installFailed', releaseId, result };
   }
 

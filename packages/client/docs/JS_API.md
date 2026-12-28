@@ -63,7 +63,7 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 | `status` | Meaning |
 |---|---|
 | `upToDate` | nothing newer to run |
-| `staged` | `releaseId` is verified; with `applying`, about to run, otherwise at the next launch |
+| `staged` | `releaseId` is verified; with `applying`, about to run, otherwise at the next launch. With `mandatory`, the release is required: see below |
 | `rollbackRequested` | the server asks to retreat to `toRelease`; nothing is applied |
 | `checkFailed` | `failure` as for `checkForUpdate`; offline is `NETWORK` |
 | `installFailed` | `result` is the install result that says why |
@@ -71,6 +71,10 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 
 It never rejects once `configure` has been called. If confirming fails, the run goes on and the
 result has `confirmError`.
+
+A required release (`mandatory`) is downloaded and staged like any other, and `sync` does not reload
+for it. The app shows its own "please update" screen and calls `applyUpdate` from there. If that
+answers false, ask the user to close and reopen the app.
 
 Calls made while one is running share it: one request and one install, with the options of the call
 that started it. Each call that did not pass `notifyAppReady: false` still confirms for itself, so a
@@ -117,7 +121,8 @@ covers, so never parse and re-encode it on the way.
 
 A `rollback` answer is only reported. The app decides whether to call a retreat.
 
-`mandatory` and `install_mode` are passed through on the release; the library does not act on them.
+`mandatory` and `install_mode` are passed through on the release; `checkForUpdate` and `install` do
+not act on them. `sync` reports `mandatory`, and does not act on `install_mode`.
 
 ## Install codes
 
