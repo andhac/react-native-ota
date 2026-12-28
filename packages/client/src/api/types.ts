@@ -77,11 +77,21 @@ export interface InstallOptions {
   readonly signal?: CancelSignal;
 }
 
+/**
+ * When a staged release starts: at once, when the app comes back from the background, or at the next
+ * start.
+ */
+export type InstallMode = ReleaseOffer['install_mode'];
+
 export interface SyncOptions extends InstallOptions {
   /** Confirm the running release before anything else. Default true. */
   readonly notifyAppReady?: boolean;
-  /** Reload JavaScript at once when a release was staged. Default false: the next launch. */
+  /** Used instead of the release's `install_mode`. A required release ignores it. */
+  readonly installMode?: InstallMode;
+  /** Reload JavaScript at once, like `installMode: 'IMMEDIATE'`. `installMode` comes first. */
   readonly applyNow?: boolean;
+  /** For `ON_NEXT_RESUME`: how long the app must have been in the background. Default 300. */
+  readonly minimumBackgroundSeconds?: number;
 }
 
 export type SyncResult = {

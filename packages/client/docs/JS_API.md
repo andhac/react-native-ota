@@ -17,7 +17,11 @@ and sets its public key and runtime version: see [RUNTIME.md](RUNTIME.md).
 ```ts
 import { OtaClient } from 'react-native-ota';
 
-OtaClient.configure({ serverUrl: 'https://ota.example.com', appId: 'my-app', channel: 'production' });
+OtaClient.configure({
+  serverUrl: 'https://ota.example.com',
+  appId: 'my-app',
+  channel: 'production',
+});
 
 // In the root component: runs after the first screen has rendered.
 useEffect(() => {
@@ -44,45 +48,103 @@ if (found.action === 'update') {
 **Call `notifyAppReady`, or `sync`, after the first screen has rendered**, on every launch. A downloaded release
 that never confirms is rolled back; one confirmed before it renders is kept although it may crash.
 
-| Method | Answer |
-|---|---|
-| `configure` | the server, app and channel; needed before `checkForUpdate` and `sync` |
-| `checkForUpdate` | `none`, `update` or `rollback` |
-| `sync` | what it did, see below |
-| `applyUpdate` | true when JavaScript is about to reload into another release |
-| `install` | a code; rejects only if the bridge itself fails |
-| `notifyAppReady` | false when there is nothing to confirm, as for the app's own bundle, or not yet, as in a background start |
-| `rollbackToEmbedded`, `rollbackToPrevious` | whether anything changed; also cancels a running install |
-| `getCurrentRelease` | what runs, what waits, runtime and binary version; null when OTA is off |
+| Method                                     | Answer                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `configure`                                | the server, app and channel; needed before `checkForUpdate` and `sync`                                    |
+| `checkForUpdate`                           | `none`, `update` or `rollback`                                                                            |
+| `sync`                                     | what it did, see below                                                                                    |
+| `applyUpdate`                              | true when JavaScript is about to reload into another release                                              |
+| `markCriticalSection`                      | the function that ends the section                                                                        |
+| `install`                                  | a code; rejects only if the bridge itself fails                                                           |
+| `notifyAppReady`                           | false when there is nothing to confirm, as for the app's own bundle, or not yet, as in a background start |
+| `rollbackToEmbedded`, `rollbackToPrevious` | whether anything changed; also cancels a running install                                                  |
+| `getCurrentRelease`                        | what runs, what waits, runtime and binary version; null when OTA is off                                   |
 
 ## sync
 
 `sync` is `notifyAppReady`, `checkForUpdate` and `install` in one call. It takes the `onProgress` and
 `signal` of `install`, and `notifyAppReady: false` to leave the running release unconfirmed.
 
-| `status` | Meaning |
-|---|---|
-| `upToDate` | nothing newer to run |
-| `staged` | `releaseId` is verified; with `applying`, about to run, otherwise at the next launch. With `mandatory`, the release is required: see below |
-| `rollbackRequested` | the server asks to retreat to `toRelease`; nothing is applied |
-| `checkFailed` | `failure` as for `checkForUpdate`; offline is `NETWORK` |
-| `installFailed` | `result` is the install result that says why |
-| `failed` | the native module itself failed; `detail` is for logs |
+| `status`            | Meaning                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `upToDate`          | nothing newer to run                                                                                                                       |
+| `staged`            | `releaseId` is verified; with `applying`, about to run, otherwise at the next launch. With `mandatory`, the release is required: see below |
+| `rollbackRequested` | the server asks to retreat to `toRelease`; nothing is applied                                                                              |
+| `checkFailed`       | `failure` as for `checkForUpdate`; offline is `NETWORK`                                                                                    |
+| `installFailed`     | `result` is the install result that says why                                                                                               |
+| `failed`            | the native module itself failed; `detail` is for logs                                                                                      |
 
 It never rejects once `configure` has been called. If confirming fails, the run goes on and the
 result has `confirmError`.
 
-A required release (`mandatory`) is downloaded and staged like any other, and `sync` does not reload
-for it. The app shows its own "please update" screen and calls `applyUpdate` from there. If that
-answers false, ask the user to close and reopen the app.
+Calls made while one is running share it: one request and one install, with the `onProgress` and
+`signal` of the call that started it. Each call decides the reload with its own `installMode` and
+`applyNow` (see [Update rules](#update-rules)), and each that did not pass `notifyAppReady: false`
+still confirms for itself, so a caller that opted out cannot keep another's release unconfirmed.
 
-Calls made while one is running share it: one request and one install, with the options of the call
-that started it. Each call that did not pass `notifyAppReady: false` still confirms for itself, so a
-caller that opted out cannot keep another's release unconfirmed.
+## Update rules
+
+`sync` decides when a release it staged starts. `checkForUpdate` and `install` leave that to the
+app.
+
+| Install mode      | The staged release starts                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| `IMMEDIATE`       | at once: `sync` reloads JavaScript                                                              |
+| `ON_NEXT_RESUME`  | when the app comes back after at least 5 minutes in the background (`minimumBackgroundSeconds`) |
+| `ON_NEXT_RESTART` | at the next start                                                                               |
+
+The mode is the release's `install_mode`, unless the app passes `installMode` or `applyNow: true`
+(which means `IMMEDIATE`; `installMode` comes first). `applyNow: false` is the same as leaving it
+out: to keep the server from reloading the app, pass `installMode: 'ON_NEXT_RESTART'`. A release
+staged in any mode still starts at the next start.
+
+A resume is noticed only while the JavaScript that called `sync` is running, which is all that is
+needed: if the app was closed instead, its next start runs the release. Waking the app is not
+enough, it must come back to the screen. A retreat, or another release from `install`, cancels the
+reload that was still to come.
+
+### Required releases
+
+With `mandatory`, the library never reloads for the release, whatever the mode and the options. The
+result says `staged` with `mandatory: true`, on this and every later `sync` while the release waits.
+The app shows its own "please update" screen and calls `applyUpdate` from there; if that answers
+false, ask the user to close and reopen the app. Keep the screen if a later `sync` cannot reach the
+server (`checkFailed`).
+
+A required release that does not install is a plain `installFailed`. Do not block the app for it:
+there is nothing to apply.
+
+### Critical sections
+
+For work that a reload must not cut off, such as a payment:
+
+```ts
+const done = OtaClient.markCriticalSection();
+try {
+  await pay();
+} finally {
+  done();
+}
+```
+
+While any section is open the library does not reload. `applyUpdate` answers false and is not tried
+again later. A release in `IMMEDIATE` mode reloads when the last section ends, and `sync` answers
+`applying: false` in the meantime. A resume during a section is passed over; the next one counts.
+Calling `done` twice ends one section.
+
+A section cannot stop the app's own reload, a crash, or a restart of the app, and any of those can
+start the staged release. Nor can it recall a reload that was asked for just before it opened.
+
+### What the server can do with these
+
+`mandatory` and `install_mode` are **not** part of the signed manifest. Whoever controls the server's
+answer, or an unencrypted connection to it, can make a properly signed release start earlier, or
+mark it as required so that the app shows its update screen. It cannot make another release install.
 
 ## When a change takes effect
 
-An installed release, and a retreat, apply at the next launch unless the app asks for more.
+An installed release, and a retreat, apply at the next launch unless the app or an update rule asks
+for more.
 
 - **Android:** at the next **process** start when the host is wired with `RNOta.bundleFile`, which
   asks for the bundle once per process. With `RNOta.reactHost` also at any reload of JavaScript.
@@ -92,13 +154,15 @@ A debug build downloads and stages releases but never launches them.
 
 ## Applying at once
 
-Nothing reloads unless the app asks: `sync({ applyNow: true })`, or `applyUpdate()` after an
-`install` or a retreat. JavaScript loads again in the same process, into the staged release.
+The library reloads only for `applyUpdate()`, which the app calls after an `install` or a retreat,
+and for a release that `sync` staged in `IMMEDIATE` or `ON_NEXT_RESUME` mode. JavaScript loads again
+in the same process, into the staged release.
 
 - Android needs the host from `RNOta.reactHost` (see [RUNTIME.md](RUNTIME.md)); iOS needs nothing
   beyond the usual `bundleURL`.
 - The answer is false, and nothing happens, when there is nothing to apply, the host is not wired
-  for it, OTA is off, or in a debug build. The release then waits for the next launch.
+  for it, a critical section is open, OTA is off, or in a debug build. The release then waits for the
+  next launch.
 - After true, the calling code stops soon. Do not rely on anything that follows.
 - A reload is a launch: the new release has to call `notifyAppReady` (or `sync`), and one that
   crashes is rolled back like any other. The reload is its first attempt.
@@ -121,24 +185,23 @@ covers, so never parse and re-encode it on the way.
 
 A `rollback` answer is only reported. The app decides whether to call a retreat.
 
-`mandatory` and `install_mode` are passed through on the release; `checkForUpdate` and `install` do
-not act on them. `sync` reports `mandatory`, and does not act on `install_mode`.
+`mandatory` and `install_mode` are passed through on the release: see [Update rules](#update-rules).
 
 ## Install codes
 
-| Code | Meaning |
-|---|---|
-| `STAGED`, `ALREADY_PENDING`, `ALREADY_ACTIVE` | success (`ok`) |
-| `INSTALL_IN_PROGRESS` | another install is running; this one did nothing |
-| `CANCELLED` | the signal or a retreat stopped it |
-| `NOT_CONFIGURED` | OTA is off: settings, another process, or no native module |
-| `SIGNATURE_INVALID`, `INVALID_RELEASE`, `INCOMPATIBLE_RUNTIME` | the release is not acceptable |
-| `STALE_RELEASE`, `ROLLED_BACK_RELEASE` | older than one already staged, or rolled back before |
-| `RELEASE_IN_USE`, `ROLLBACK_PENDING` | try again after the next launch |
-| `TOO_LARGE`, `INSUFFICIENT_SPACE`, `STORAGE_ERROR` | the device cannot take it |
-| `NETWORK`, `INSECURE_URL` | the download failed or was refused |
-| `PACKAGE_MISMATCH`, `PACKAGE_INVALID` | the package is not what was signed, or unsafe |
-| `UNKNOWN` | a code from a newer native half; `detail` has it |
+| Code                                                           | Meaning                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------- |
+| `STAGED`, `ALREADY_PENDING`, `ALREADY_ACTIVE`                  | success (`ok`)                                             |
+| `INSTALL_IN_PROGRESS`                                          | another install is running; this one did nothing           |
+| `CANCELLED`                                                    | the signal or a retreat stopped it                         |
+| `NOT_CONFIGURED`                                               | OTA is off: settings, another process, or no native module |
+| `SIGNATURE_INVALID`, `INVALID_RELEASE`, `INCOMPATIBLE_RUNTIME` | the release is not acceptable                              |
+| `STALE_RELEASE`, `ROLLED_BACK_RELEASE`                         | older than one already staged, or rolled back before       |
+| `RELEASE_IN_USE`, `ROLLBACK_PENDING`                           | try again after the next launch                            |
+| `TOO_LARGE`, `INSUFFICIENT_SPACE`, `STORAGE_ERROR`             | the device cannot take it                                  |
+| `NETWORK`, `INSECURE_URL`                                      | the download failed or was refused                         |
+| `PACKAGE_MISMATCH`, `PACKAGE_INVALID`                          | the package is not what was signed, or unsafe              |
+| `UNKNOWN`                                                      | a code from a newer native half; `detail` has it           |
 
 See [INSTALLER.md](INSTALLER.md) for when each happens. Progress has a phase (`DOWNLOADING`,
 `VERIFYING`, `STAGING`); byte counts are set only while downloading, can start above zero and can go
@@ -160,5 +223,6 @@ crashes: installs answer `NOT_CONFIGURED` and the other calls answer false or nu
 
 ## Not in this version
 
-A React hook, restarting the process, critical sections, install modes, staged rollout,
-telemetry, background downloads, the old architecture and Expo.
+A React hook, restarting the process, rules for metered networks, limits on how often to update,
+update rules for the step-by-step `install`, staged rollout, telemetry, background downloads, the old
+architecture and Expo.

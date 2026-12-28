@@ -41,7 +41,7 @@ export function answerCheck(root, query, origin) {
   const none = { action: 'none' };
   if (query.get('app_id') !== APP_ID || query.get('channel') !== CHANNEL) return none;
 
-  const { offer, badSignature, toRelease } = readOffer(root);
+  const { offer, badSignature, toRelease, mandatory, installMode } = readOffer(root);
   if (offer === 'none') return none;
   if (offer === 'rollback') return { action: 'rollback', to_release: toRelease };
 
@@ -60,8 +60,8 @@ export function answerCheck(root, query, origin) {
     release: {
       id: release.id,
       runtime_version: release.runtimeVersion,
-      mandatory: false,
-      install_mode: 'ON_NEXT_RESTART',
+      mandatory,
+      install_mode: installMode,
       package: { url: `${origin}/v1/packages/${platform}/${release.id}/package.zip` },
       manifest: read('manifest.json'),
       signature: badSignature ? spoil(signature) : signature,

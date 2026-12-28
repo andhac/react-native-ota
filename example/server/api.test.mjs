@@ -48,6 +48,13 @@ const verifies = ({ manifest, signature }) =>
   );
 
 describe('GET /v1/device/update', () => {
+  it('marks the release as the offer says', async () => {
+    sampleRelease(root, 'v2');
+    writeOffer(root, { offer: 'latest', mandatory: true, installMode: 'IMMEDIATE' });
+
+    expect((await check()).release).toMatchObject({ mandatory: true, install_mode: 'IMMEDIATE' });
+  });
+
   it('offers the newest release of the runtime version', async () => {
     expect(await check()).toEqual({ action: 'none' });
     sampleRelease(root, 'v2');

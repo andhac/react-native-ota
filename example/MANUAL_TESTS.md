@@ -200,6 +200,21 @@ no `background start`.
 **Real iPhone** (not run; required before shipping). Open the app from its icon, several times, also
 right after a restart of the phone. The log must never show `background start`.
 
+## 10. Update rules
+
+Each step starts from a release that is running and confirmed. "Offer" means `ota:offer -- latest`
+with the flags given, after publishing.
+
+- Offer `--install-mode IMMEDIATE`, **Sync**: `applying: true`, and the new release shows at once.
+- Offer `--install-mode IMMEDIATE`, **Start critical section**, **Sync**: `applying: false`, nothing
+  changes. **End critical section**: the new release shows.
+- Offer `--install-mode IMMEDIATE --mandatory`, **Sync**: `mandatory: true`, nothing changes. **Sync**
+  again: the same. **Apply now**: the new release.
+- Offer `--install-mode ON_NEXT_RESUME`, **Sync**: nothing changes. Leave the app for a few seconds
+  and come back: still nothing. Leave it for more than 5 minutes and come back: the new release.
+- Offer `--mandatory` with a release built with `--runtime 2.0.0` (by its id): `installFailed`, no
+  `mandatory`.
+
 ## Looking at logs
 
 Android:
