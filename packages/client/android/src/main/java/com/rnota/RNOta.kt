@@ -1,17 +1,20 @@
 package com.rnota
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.util.Log
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactPackage
 import com.rnota.runtime.OtaEnvironment
 import com.rnota.runtime.OtaRuntime
+import com.rnota.runtime.StartVisibility
 import java.io.File
 
 /**
@@ -54,6 +57,8 @@ object RNOta {
     jsMainModulePath: String = "index",
   ): ReactHost {
     val app = context.applicationContext ?: context
+    // Now, while no activity has started: the bundle is chosen later, on another thread.
+    watchActivities(app)
     return host ?: synchronized(this) {
       host ?: OtaReactHost.create(app, packages, jsMainModulePath) { runtime(app)?.launchBundlePath() }
         .also { host = it }
@@ -68,11 +73,63 @@ object RNOta {
 
   internal fun runtime(context: Context): OtaRuntime? {
     val app = context.applicationContext ?: context
+    watchActivities(app)
     val holder =
       instance ?: synchronized(this) {
         instance ?: lazy { OtaRuntime.create({ environment(app) }) { Log.w(TAG, it) } }.also { instance = it }
       }
     return holder.value
+  }
+
+  private var watching = false
+
+  private val visibility = StartVisibility()
+
+  private val activityWatcher =
+    object : Application.ActivityLifecycleCallbacks {
+      override fun onActivityStarted(activity: Activity) {
+        visibility.activityStarted()
+        // With no runtime yet there is no launch to count, and it will see the activity itself.
+        instance?.takeIf { it.isInitialized() }?.value?.becameVisible()
+      }
+
+      override fun onActivityStopped(activity: Activity) {
+        visibility.activityStopped()
+      }
+
+      override fun onActivityCreated(
+        activity: Activity,
+        savedInstanceState: Bundle?,
+      ) = Unit
+
+      override fun onActivityResumed(activity: Activity) = Unit
+
+      override fun onActivityPaused(activity: Activity) = Unit
+
+      override fun onActivitySaveInstanceState(
+        activity: Activity,
+        outState: Bundle,
+      ) = Unit
+
+      override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
+  private fun watchActivities(app: Context) {
+    synchronized(activityWatcher) {
+      if (watching || app !is Application) return
+      app.registerActivityLifecycleCallbacks(activityWatcher)
+      watching = true
+    }
+  }
+
+  /** See [StartVisibility]. */
+  private fun isBackground(): Boolean {
+    val info = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(info)
+    val background = visibility.isBackground(info.importance)
+    // For device checks: whether a start was left uncounted shows nowhere else.
+    if (background) Log.i(TAG, "background start (importance ${info.importance}): counted once the app is seen")
+    return background
   }
 
   private fun environment(context: Context): OtaEnvironment {
@@ -94,6 +151,7 @@ object RNOta {
       settings = settings,
       processName = processName(context),
       mainProcessName = context.applicationInfo.processName ?: name,
+      isBackground = ::isBackground,
     )
   }
 

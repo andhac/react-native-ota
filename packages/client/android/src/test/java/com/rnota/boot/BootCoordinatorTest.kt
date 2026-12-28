@@ -25,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.concurrent.thread
 import java.io.IOException
 
 /** Each `launch` builds new objects, like a new process. Mirrored by `BootCoordinatorTests.swift`. */
@@ -497,6 +498,206 @@ class BootCoordinatorTest {
     assertFalse(BootCoordinator(store(), watchdog()).requestReload(0))
   }
 
+  // A start nobody can see opens no boot attempt.
+
+  @Test
+  fun backgroundStart_loadsTheStagedBundleAndRecordsNothing() {
+    confirm("rel-a")
+    stage("rel-b")
+    val before = watchdog().currentState()
+
+    assertOta("rel-b", launch(background = true).second)
+
+    assertPointers(active = "rel-b", pending = null, previous = "rel-a")
+    assertEquals(before, watchdog().currentState())
+  }
+
+  @Test
+  fun backgroundStart_ofTheEmbeddedBundleChangesNothing() {
+    val (coordinator, result) = launch(background = true)
+    assertEmbedded(result)
+    coordinator.becameVisible()
+    assertEquals(0, watchdog().currentState().bootAttempt)
+  }
+
+  @Test
+  fun backgroundStarts_addNoFailureAndLeaveNoAttemptOpen() {
+    confirm("rel-a")
+    stage("rel-b")
+
+    repeat(5) { assertOta("rel-b", launch(background = true).second) }
+
+    assertEquals(BootStatus.CONFIRMED, watchdog().currentStatus())
+    assertEquals(0, watchdog().currentState().consecutiveFailures)
+  }
+
+  @Test
+  fun anUnconfirmedVisibleStart_countsOnceHoweverManyBackgroundStartsFollow() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    repeat(3) { launch(background = true) }
+    assertEquals(0, watchdog().currentState().consecutiveFailures)
+
+    launch()
+
+    assertEquals(1, watchdog().currentState().consecutiveFailures)
+  }
+
+  @Test
+  fun releaseThatKeepsFailingVisibly_rollsBackWithBackgroundStartsInBetween() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch(background = true)
+    launch()
+    launch(background = true)
+
+    assertOta("rel-a", launch().second)
+
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun backgroundStart_makesARetreatThatIsDue() {
+    makeRollbackDue()
+
+    assertOta("rel-a", launch(background = true).second)
+
+    assertPointers(active = "rel-a", pending = null, previous = null)
+  }
+
+  @Test
+  fun backgroundStart_thatComesOnScreenIsCountedOnceFromThen() {
+    confirm("rel-a")
+    stage("rel-b")
+    val attempts = watchdog().currentState().bootAttempt
+    val (coordinator, _) = launch(background = true)
+
+    coordinator.becameVisible()
+    coordinator.becameVisible()
+
+    val state = watchdog().currentState()
+    assertEquals(attempts + 1, state.bootAttempt)
+    assertEquals(BootStatus.PENDING, state.status)
+    assertEquals("rel-b", state.bootSlot)
+  }
+
+  @Test
+  fun backgroundStart_thatComesOnScreenAndDiesIsRolledBack() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch(background = true).first.becameVisible()
+    launch()
+
+    assertOta("rel-a", launch().second)
+  }
+
+  @Test
+  fun readyInTheBackground_confirmsOnlyOnceTheAppIsSeen() {
+    confirm("rel-a")
+    stage("rel-b")
+    val (coordinator, _) = launch(background = true)
+
+    assertFalse(coordinator.notifyAppReady())
+    assertEquals("rel-a", watchdog().currentState().confirmedSlot)
+    coordinator.becameVisible()
+
+    assertEquals(BootStatus.CONFIRMED, watchdog().currentStatus())
+    assertEquals("rel-b", watchdog().currentState().confirmedSlot)
+  }
+
+  @Test
+  fun backgroundStart_seenBeforeItIsReadyConfirmsAsUsual() {
+    stage("rel-a")
+    val (coordinator, _) = launch(background = true)
+    coordinator.becameVisible()
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+
+    assertTrue(coordinator.notifyAppReady())
+
+    assertEquals(BootStatus.CONFIRMED, watchdog().currentStatus())
+  }
+
+  @Test
+  fun readyInTheBackground_doesNotClearARetreatThatBecomesDue() {
+    confirm("rel-a")
+    stage("rel-b")
+    launch()
+    launch()
+    val (coordinator, _) = launch(background = true)
+    assertFalse(coordinator.notifyAppReady())
+
+    // Seeing it counts the second failed start, which decides the retreat.
+    coordinator.becameVisible()
+
+    assertEquals(BootStatus.ROLLBACK_REQUIRED, watchdog().currentStatus())
+  }
+
+  @Test
+  fun becameVisible_doesNothingForACountedLaunch() {
+    stage("rel-a")
+    val (coordinator, _) = launch()
+    val state = watchdog().currentState()
+
+    coordinator.becameVisible()
+
+    assertEquals(state, watchdog().currentState())
+  }
+
+  @Test
+  fun becameVisible_thatCannotReadTheHistoryIsTriedAgain() {
+    stage("rel-a")
+    val io = UnreadableBoot(broken = false)
+    val (coordinator, _) = launch(watchdogIo = io, background = true)
+
+    io.broken = true
+    coordinator.becameVisible()
+    assertEquals(0, watchdog().currentState().bootAttempt)
+    io.broken = false
+    coordinator.becameVisible()
+
+    assertEquals(1, watchdog().currentState().bootAttempt)
+  }
+
+  @Test
+  fun becameVisible_afterARetreatRecordsNothing() {
+    confirm("rel-a")
+    val (coordinator, _) = launch(background = true)
+    coordinator.rollbackToEmbedded()
+    val state = watchdog().currentState()
+
+    coordinator.becameVisible()
+
+    assertEquals(state, watchdog().currentState())
+  }
+
+  @Test
+  fun aQuestionThatFails_countsTheStart() {
+    stage("rel-a")
+    val coordinator = BootCoordinator(store(), watchdog())
+
+    assertOta("rel-a", coordinator.prepareLaunch { error("no answer") })
+
+    assertEquals(BootStatus.PENDING, watchdog().currentStatus())
+  }
+
+  @Test
+  fun theAppComingOnScreenWhileTheQuestionIsAsked_isNotMissed() {
+    stage("rel-a")
+    val coordinator = BootCoordinator(store(), watchdog())
+    var onScreen: Thread? = null
+
+    coordinator.prepareLaunch {
+      // It has to wait for the launch: asked outside the lock it would find nothing to open.
+      onScreen = thread { coordinator.becameVisible() }.also { it.join(200) }
+      true
+    }
+    onScreen?.join()
+
+    assertEquals(1, watchdog().currentState().bootAttempt)
+  }
+
   private fun makeRollbackDue() {
     confirm("rel-a")
     stage("rel-b")
@@ -521,9 +722,10 @@ class BootCoordinatorTest {
     version: String = "1.0.0",
     storeIo: FileIo = FileIo.DEFAULT,
     watchdogIo: FileIo = FileIo.DEFAULT,
+    background: Boolean = false,
   ): Pair<BootCoordinator, BundleResolution> {
     val coordinator = BootCoordinator(store(storeIo, version), watchdog(watchdogIo))
-    return coordinator to coordinator.prepareLaunch()
+    return coordinator to coordinator.prepareLaunch { background }
   }
 
   /** Commits a slot and marks it pending, as the Update Manager will. */

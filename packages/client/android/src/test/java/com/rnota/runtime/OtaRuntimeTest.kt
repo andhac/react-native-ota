@@ -3,6 +3,8 @@ package com.rnota.runtime
 import com.rnota.installer.InstallerConfig
 import com.rnota.store.BundleStore
 import com.rnota.store.BundleStoreConfig
+import com.rnota.watchdog.BootWatchdog
+import com.rnota.watchdog.BootWatchdogConfig
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -242,13 +244,38 @@ class OtaRuntimeTest {
     isDebugBuild: Boolean = false,
   ) = OtaSettings.parse(values, isDebugBuild)
 
+  @Test
+  fun aBackgroundStart_opensNoAttemptUntilTheAppIsSeen() {
+    stage("rel-a", 1)
+    val runtime = OtaRuntime.create({ environment(isBackground = { true }) }) { log.add(it) }!!
+    val watchdog = BootWatchdog(BootWatchdogConfig(otaDir))
+
+    assertTrue(runtime.launchBundlePath() != null)
+    assertEquals(0, watchdog.currentState().bootAttempt)
+    runtime.becameVisible()
+
+    assertEquals(1, watchdog.currentState().bootAttempt)
+  }
+
+  @Test
+  fun startsNotInTheBackground_dropAReleaseThatNeverBecomesReady() {
+    stage("rel-a", 1)
+
+    // Each start is a process of its own that ends with nothing shown or confirmed.
+    assertTrue(runtime()!!.launchBundlePath() != null)
+    assertTrue(runtime()!!.launchBundlePath() != null)
+
+    assertTrue(runtime()!!.launchBundlePath() == null)
+  }
+
   private fun environment(
     binaryVersion: String = "1.0+1",
     isDebugBuild: Boolean = false,
     values: Map<String, Any?> = settings(),
     processName: String? = "com.example",
     mainProcessName: String = "com.example",
-  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values, processName, mainProcessName)
+    isBackground: () -> Boolean = { false },
+  ) = OtaEnvironment(otaDir, binaryVersion, isDebugBuild, values, processName, mainProcessName, isBackground)
 
   private fun runtime(
     binaryVersion: String = "1.0+1",

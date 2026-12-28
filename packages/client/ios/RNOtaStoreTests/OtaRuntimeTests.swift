@@ -180,6 +180,28 @@ final class OtaRuntimeTests: XCTestCase {
 
   // MARK: - Helpers
 
+  func testABackgroundStartOpensNoAttemptUntilTheAppIsSeen() throws {
+    try stage("rel-a", 1)
+    let runtime = try XCTUnwrap(runtime(isBackground: { true }))
+    let watchdog = BootWatchdog(config: BootWatchdogConfig(otaDirectory: otaDir))
+
+    XCTAssertNotNil(runtime.launchBundleURL())
+    XCTAssertEqual(try watchdog.currentState().bootAttempt, 0)
+    runtime.becameVisible()
+
+    XCTAssertEqual(try watchdog.currentState().bootAttempt, 1)
+  }
+
+  func testStartsNotInTheBackgroundDropAReleaseThatNeverBecomesReady() throws {
+    try stage("rel-a", 1)
+
+    // Each start is a process of its own that ends with nothing shown or confirmed.
+    XCTAssertNotNil(try XCTUnwrap(runtime()).launchBundleURL())
+    XCTAssertNotNil(try XCTUnwrap(runtime()).launchBundleURL())
+
+    XCTAssertNil(try XCTUnwrap(runtime()).launchBundleURL())
+  }
+
   private func settings(_ changes: [String: Any] = [:]) -> [String: Any] {
     let base: [String: Any] = [
       OtaSettings.publicKeys: String(repeating: "ab", count: 32),
@@ -191,13 +213,15 @@ final class OtaRuntimeTests: XCTestCase {
   private func runtime(
     binaryVersion: String = "1.0+1",
     isDebugBuild: Bool = false,
-    values: [String: Any]? = nil
+    values: [String: Any]? = nil,
+    isBackground: @escaping () -> Bool = { false }
   ) -> OtaRuntime? {
     let environment = OtaEnvironment(
       otaDirectory: otaDir,
       binaryVersion: binaryVersion,
       isDebugBuild: isDebugBuild,
-      settings: values ?? settings()
+      settings: values ?? settings(),
+      isBackground: isBackground
     )
     return OtaRuntime.create(environment: { environment }, log: { log.append($0) })
   }

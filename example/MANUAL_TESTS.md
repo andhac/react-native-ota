@@ -149,6 +149,67 @@ npm run ota:publish -w react-native-ota-example -- android
 - Publish with `--throws`, **Sync and apply**: the app crashes. Reopen: it crashes again. Reopen: the
   release from before. **Sync**: `installFailed`, `ROLLED_BACK_RELEASE`.
 
+## 9. Background starts
+
+A start nobody sees must not count against a release. The library logs each one as `background start`
+under `RNOta`; an ordinary launch must log none.
+
+**iOS simulator.** This needs a signed build: in the README's `xcodebuild` command, replace
+`CODE_SIGNING_ALLOWED=NO` with `CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-` (no account or
+certificate needed). The app then starts a background download when told to; ending the process
+during it makes iOS start the app again, unseen.
+
+1. Publish, **Sync**: the release is `pending`.
+2. Slow the server, and give the app something to download (any release package):
+
+   ```bash
+   npm run ota:offer -w react-native-ota-example -- latest --bytes-per-second 20000
+   ```
+
+   ```bash
+   echo "http://127.0.0.1:8787/v1/packages/ios/<id>/package.zip" > "$(xcrun simctl get_app_container <udid> com.rnota.example data)/Documents/background-url"
+   ```
+
+3. With the app open, start the download:
+
+   ```bash
+   xcrun simctl spawn <udid> notifyutil -p com.rnota.example.download
+   ```
+
+4. When the server logs the request, find the app's process and end it with `kill -9 <pid>`:
+
+   ```bash
+   xcrun simctl spawn <udid> launchctl list | grep com.rnota.example
+   ```
+
+5. About half a minute later the app runs again. The log shows `background start (state 2, role 6)`.
+   Tap the icon: the new release, confirmed. Return the server to full speed.
+
+With `--throws` at step 1, the app crashes unseen at step 5. Then open it three times: the first two
+crash, the third shows the release from before.
+
+**Android phone** (run on a Samsung, Android 17). A plain background start, as a push message makes one:
+
+1. Publish, **Sync**: the release is `pending`. Close the app.
+2. Start it with nothing on screen, three times, closing it after each:
+
+   ```bash
+   adb shell am broadcast --include-stopped-packages -n com.rnota.example/.BackgroundStartReceiver
+   ```
+
+3. Open the app: the new release, confirmed. Had those starts counted, it would be gone.
+
+The log shows `background start (importance …)` for each, and an ordinary launch logs none. Then the
+same with a foreground service (importance 125), closing the app within ten seconds, before Android
+ends it for never showing its notification:
+
+```bash
+adb shell am start-foreground-service -n com.rnota.example/.BackgroundStartService
+```
+
+**Real iPhone** (not run; required before shipping). Open the app from its icon, several times, also
+right after a restart of the phone. The log must never show `background start`.
+
 ## Looking at logs
 
 Android:

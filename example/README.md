@@ -7,7 +7,7 @@ A bare React Native 0.89.1 app that wires `react-native-ota` as
 picture. **iOS:** the release build (arm64) has run on an iPhone 17 simulator with iOS 26.5, not on
 an iPhone. The [manual update tests](MANUAL_TESTS.md) 0 to 6 passed on both, with the local server
 below, before instant apply was added and the Android app moved to `RNOta.reactHost`. Since then,
-checks 6 to 8 have passed on the iOS simulator. On Android only a first launch has been run: it
+checks 6 to 9 have passed on the iOS simulator. On Android only a first launch has been run: it
 shows v1.
 
 Use **release builds**. A debug build never launches a downloaded bundle.

@@ -51,7 +51,7 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 | `sync` | what it did, see below |
 | `applyUpdate` | true when JavaScript is about to reload into another release |
 | `install` | a code; rejects only if the bridge itself fails |
-| `notifyAppReady` | false when there is nothing to confirm, as for the app's own bundle |
+| `notifyAppReady` | false when there is nothing to confirm, as for the app's own bundle, or not yet, as in a background start |
 | `rollbackToEmbedded`, `rollbackToPrevious` | whether anything changed; also cancels a running install |
 | `getCurrentRelease` | what runs, what waits, runtime and binary version; null when OTA is off |
 
