@@ -19,6 +19,7 @@ final class OtaRuntime: @unchecked Sendable {
   let coordinator: BootCoordinator
   /// As the platform reports it, without the runtime version the store remembers with it.
   let binaryVersion: String
+  let reports: ReportStore
   private let isDebugBuild: Bool
   private let isBackground: () -> Bool
   private let lock = NSLock()
@@ -28,9 +29,11 @@ final class OtaRuntime: @unchecked Sendable {
     config: InstallerConfig,
     coordinator: BootCoordinator,
     binaryVersion: String,
+    reports: ReportStore,
     isDebugBuild: Bool,
     isBackground: @escaping () -> Bool
   ) {
+    self.reports = reports
     self.isBackground = isBackground
     self.config = config
     self.coordinator = coordinator
@@ -75,6 +78,7 @@ final class OtaRuntime: @unchecked Sendable {
         config: config,
         coordinator: BootCoordinator(store: store, watchdog: watchdog),
         binaryVersion: app.binaryVersion,
+        reports: ReportStore(directory: app.otaDirectory),
         isDebugBuild: app.isDebugBuild,
         isBackground: app.isBackground
       )

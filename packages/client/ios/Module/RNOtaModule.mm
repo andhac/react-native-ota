@@ -103,6 +103,23 @@ static NSString *const kRNOtaError = @"OTA_NATIVE";
   }];
 }
 
+- (void)readReports:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_bridge readReports:^(NSString *text, NSError *error) {
+    error ? reject(kRNOtaError, error.localizedDescription, error) : resolve(text);
+  }];
+}
+
+- (void)writeReports:(NSString *_Nullable)text
+             resolve:(RCTPromiseResolveBlock)resolve
+              reject:(RCTPromiseRejectBlock)reject
+{
+  [_bridge writeReports:text
+             completion:^(BOOL value, NSError *error) {
+               error ? reject(kRNOtaError, error.localizedDescription, error) : resolve(@(value));
+             }];
+}
+
 - (void)invalidate
 {
   [_bridge invalidate];

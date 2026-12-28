@@ -2,6 +2,7 @@ import type { ReleaseOffer } from '@rnota/protocol';
 
 import type { NativeInstallProgress, NativeInstallResult, Spec } from '../native/NativeRNOta.ts';
 import { applyAt } from '../policy/UpdatePolicy.ts';
+import { createReporter, isReportUrl, type Reporter } from '../telemetry/TelemetryClient.ts';
 import { parseCheckResponse } from './checkResponse.ts';
 import {
   INSTALL_CODES,
@@ -22,7 +23,12 @@ const DEFAULT_MINIMUM_BACKGROUND_SECONDS = 300;
 
 export type FetchLike = (
   url: string,
-  init: { headers: Record<string, string>; signal: AbortSignal },
+  init: {
+    headers: Record<string, string>;
+    signal: AbortSignal;
+    method?: 'POST';
+    body?: string;
+  },
 ) => Promise<{ readonly ok: boolean; readonly status: number; text(): Promise<string> }>;
 
 export interface ClientDependencies {
@@ -119,6 +125,37 @@ export function createOtaClient({
   let waiting: { until: 'sectionsEnd' } | { until: 'resume'; millis: number } | null = null;
   let watching = false;
   let backgroundedAt: number | null = null;
+  // Null while usage reports are off.
+  let reporter: Reporter | null = null;
+  let retreated = false;
+
+  function retreating(): void {
+    // The staged release is being dropped: a later reload would be for the retreat instead, and
+    // its going away is not a rollback by the library.
+    waiting = null;
+    retreated = true;
+    reporter?.retreatRequested();
+  }
+
+  /** `configure` is the only switch: without `reports` they are off, and what was kept is deleted. */
+  function switchReports({ reports, appId, channel }: OtaConfig): void {
+    if (reports !== undefined && !isReportUrl(reports.url)) {
+      console.warn('react-native-ota: reports.url must be https; usage reports are off');
+    } else if (reports !== undefined) {
+      const target = { url: reports.url, appId, channel };
+      if (reporter !== null) reporter.retarget(target);
+      // A native half older than this JavaScript cannot keep them.
+      else if (typeof native?.readReports === 'function') {
+        reporter = createReporter({ native, fetch, platform }, target, retreated);
+      }
+      return;
+    }
+    reporter?.close();
+    reporter = null;
+    if (typeof native?.writeReports === 'function') {
+      void native.writeReports(null).catch(() => false);
+    }
+  }
 
   function reloadStaged(): Promise<boolean> {
     waiting = null;
@@ -167,7 +204,9 @@ export function createOtaClient({
         signal: timeout.signal,
       });
       if (!response.ok) return { action: 'none', failure: 'HTTP_STATUS' };
-      return parseCheckResponse(await response.text());
+      const found = parseCheckResponse(await response.text());
+      if (found.action === 'update') reporter?.offered(found.release.id);
+      return found;
     } catch {
       return { action: 'none', failure: 'NETWORK' };
     } finally {
@@ -202,6 +241,7 @@ export function createOtaClient({
       config = next;
       checking = null;
       syncing = null;
+      switchReports(next);
     },
 
     sync({
@@ -272,12 +312,17 @@ export function createOtaClient({
       // Unique across JavaScript reloads: an earlier instance's install may still be running.
       installs += 1;
       const requestId = `${Date.now()}-${installs}-${Math.random().toString(36).slice(2)}`;
-      const subscription = onProgress
-        ? native.onInstallProgress((event) => {
-            const progress = event.requestId === requestId ? toProgress(event) : null;
-            if (progress) onProgress(progress);
-          })
-        : undefined;
+      const reporting = reporter;
+      const subscription =
+        onProgress || reporting
+          ? native.onInstallProgress((event) => {
+              const progress = event.requestId === requestId ? toProgress(event) : null;
+              if (!progress) return;
+              if (progress.phase === 'DOWNLOADING') reporting?.downloadStarted(release.id);
+              if (progress.phase === 'VERIFYING') reporting?.downloaded(release.id);
+              onProgress?.(progress);
+            })
+          : undefined;
       const cancel = () => native.cancelInstall(requestId);
       try {
         // Native calls run in the order made, so the cancel cannot overtake the install.
@@ -294,6 +339,8 @@ export function createOtaClient({
         const result = toResult(await running);
         // Another release took the staged one's place, and nothing has decided when it starts.
         if (result.code === 'STAGED') waiting = null;
+        // Recorded before the answer, and so before any reload it leads to.
+        reporting?.installed(release.id, result.code);
         return result;
       } finally {
         signal?.removeEventListener('abort', cancel);
@@ -302,7 +349,9 @@ export function createOtaClient({
     },
 
     async notifyAppReady() {
-      return native ? native.notifyAppReady() : false;
+      const confirmed = native ? await native.notifyAppReady() : false;
+      if (confirmed) reporter?.confirmed();
+      return confirmed;
     },
 
     applyUpdate() {
@@ -337,13 +386,12 @@ export function createOtaClient({
     },
 
     async rollbackToEmbedded() {
-      // The staged release is being dropped: a later reload would be for the retreat instead.
-      waiting = null;
+      retreating();
       return native ? native.rollbackToEmbedded() : false;
     },
 
     async rollbackToPrevious() {
-      waiting = null;
+      retreating();
       return native ? native.rollbackToPrevious() : false;
     },
 

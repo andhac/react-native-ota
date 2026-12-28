@@ -119,6 +119,19 @@ internal class OtaBridge(
     }
   }
 
+  /** Null when nothing is stored, or OTA is off. */
+  fun readReports(done: (Result<String?>) -> Unit) {
+    control.execute { done(attempt { runtime()?.reports?.read() }) }
+  }
+
+  /** False when it was not stored. Null deletes what is there. */
+  fun writeReports(
+    text: String?,
+    done: (Result<Boolean>) -> Unit,
+  ) {
+    control.execute { done(attempt { runtime()?.reports?.write(text) ?: false }) }
+  }
+
   /**
    * The JavaScript instance is going away: nothing is emitted after this returns. An install keeps
    * running; the next instance's request is refused until it ends.

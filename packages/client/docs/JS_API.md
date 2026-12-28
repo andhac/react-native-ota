@@ -50,7 +50,7 @@ that never confirms is rolled back; one confirmed before it renders is kept alth
 
 | Method                                     | Answer                                                                                                    |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `configure`                                | the server, app and channel; needed before `checkForUpdate` and `sync`                                    |
+| `configure`                                | the server, app, channel and, to have them, [usage reports](#usage-reports)                               |
 | `checkForUpdate`                           | `none`, `update` or `rollback`                                                                            |
 | `sync`                                     | what it did, see below                                                                                    |
 | `applyUpdate`                              | true when JavaScript is about to reload into another release                                              |
@@ -141,6 +141,61 @@ start the staged release. Nor can it recall a reload that was asked for just bef
 answer, or an unencrypted connection to it, can make a properly signed release start earlier, or
 mark it as required so that the app shows its update screen. It cannot make another release install.
 
+## Usage reports
+
+Anonymous reports of how releases fare. **Off unless the app turns them on**, by saying where they go:
+
+```ts
+OtaClient.configure({
+  serverUrl: 'https://ota.example.com',
+  appId: 'my-app',
+  channel: 'production',
+  reports: { url: 'https://ota.example.com/v1/device/events' },
+});
+```
+
+`configure` is the only switch, and nothing about it is remembered between starts. **Call it once at
+start-up with the right setting:** a call without `reports` turns them off and deletes what was
+waiting and the client id. While they are off nothing is collected or sent, and no client id exists.
+The address must be `https`; plain `http` is accepted for `localhost` and `127.0.0.1` only.
+
+### What is sent
+
+A `POST` of JSON, answered by any 2xx:
+
+| Field                               | Holds                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| `batch_id`                          | a random id; a batch that is sent again keeps it                                         |
+| `client_id`                         | a random id of this installation, made from nothing about the device or its user         |
+| `app_id`, `channel`, `platform`     | as configured, and `ios` or `android`                                                    |
+| `runtime_version`, `binary_version` | the app build the events happened in                                                     |
+| `events`                            | `type`, `release_id`, `at_offset_ms` (how long ago), `detail` (an install code, or null) |
+
+There is nothing else: no free text, file path, address, user or device identifier. The client id is
+not added to the update check. As with any request, the server sees the address it came from.
+
+| `type`                           | When                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `offered`                        | a check offered the release                                                    |
+| `download_started`, `downloaded` | its download began, and ended                                                  |
+| `verify_failed`                  | it was refused as unsigned, altered or unfit for this app; `detail` says which |
+| `staged`                         | it is verified and waiting                                                     |
+| `installed`                      | the first start that found it running                                          |
+| `confirmed`                      | it confirmed that it works; for a background start, maybe only at a later one  |
+| `rolled_back`                    | it was staged and is gone                                                      |
+
+Each type is reported once for a release. **`rolled_back` is inferred**, not told by the rollback
+itself: the release is neither running nor waiting at a later start, and what runs is what ran when
+it was staged, or the app's own bundle. It is not reported when the app asked for the retreat, a new
+app build or runtime version dropped the release, or something else took its place; when in doubt,
+nothing is reported. A release that could not be loaded at all reads the same as one rolled back, and
+a rollback to a release without this code is not reported.
+
+Reports wait in a small file that is left out of backups, at most 100 events, the oldest dropped
+first. They go out when something new is recorded and at the next start, one request at a time, with
+no timers. Reporting never delays or fails an update: a server or a file that fails is ignored. A
+native half older than this JavaScript cannot keep them, and they stay off.
+
 ## When a change takes effect
 
 An installed release, and a retreat, apply at the next launch unless the app or an update rule asks
@@ -224,5 +279,5 @@ crashes: installs answer `NOT_CONFIGURED` and the other calls answer false or nu
 ## Not in this version
 
 A React hook, restarting the process, rules for metered networks, limits on how often to update,
-update rules for the step-by-step `install`, staged rollout, telemetry, background downloads, the old
+update rules for the step-by-step `install`, staged rollout, background downloads, the old
 architecture and Expo.

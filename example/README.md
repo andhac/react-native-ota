@@ -131,6 +131,12 @@ In full, for example:
 npm run ota:offer -w react-native-ota-example -- latest --bytes-per-second 20000
 ```
 
+## Usage reports
+
+The app has [usage reports](../packages/client/docs/JS_API.md#usage-reports) on, and the server
+prints each one it receives on a `report:` line. Remove `reports` from
+[`src/otaConfig.ts`](src/otaConfig.ts) to send nothing.
+
 ## Signing
 
 The Android release build is signed with the React Native template's **public** debug keystore

@@ -440,7 +440,8 @@ Headers: Cache-Control: public, max-age=60 · ETag on (channel_release, bucket-d
 Errors: 400 malformed · 404 unknown app/channel · 429 backoff hint
 
 POST /v1/device/events                      # M8 batches
-{ "batch_id": "<uuid>", "client_id": "<uuid>", "events": [ {type, release_id, at_offset_ms, detail}… ] }
+{ "batch_id": "<uuid>", "client_id": "<uuid>", "app_id": "…", "channel": "…", "platform": "…",
+  "runtime_version": "…", "binary_version": "…", "events": [ {type, release_id, at_offset_ms, detail}… ] }
 202 always (idempotent by batch_id; never block a device on telemetry)
 ```
 

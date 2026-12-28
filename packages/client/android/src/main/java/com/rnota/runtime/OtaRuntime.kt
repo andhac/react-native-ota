@@ -37,6 +37,7 @@ internal class OtaRuntime private constructor(
   val coordinator: BootCoordinator,
   /** As the platform reports it, without the runtime version the store remembers with it. */
   val binaryVersion: String,
+  val reports: ReportStore,
   private val isDebugBuild: Boolean,
   private val isBackground: () -> Boolean,
   private val log: (String) -> Unit,
@@ -94,6 +95,7 @@ internal class OtaRuntime private constructor(
           config,
           BootCoordinator(store, watchdog),
           app.binaryVersion,
+          ReportStore(app.otaDirectory),
           app.isDebugBuild,
           app.isBackground,
           log,

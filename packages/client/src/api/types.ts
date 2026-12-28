@@ -5,6 +5,11 @@ export interface OtaConfig {
   readonly serverUrl: string;
   readonly appId: string;
   readonly channel: string;
+  /**
+   * Turns anonymous usage reports on and says where they go: https, or http to this machine. Left
+   * out, nothing is collected, and whatever an earlier start collected is deleted.
+   */
+  readonly reports?: { readonly url: string };
 }
 
 /** Why a check found nothing to act on, when the reason is not that the app is up to date. */

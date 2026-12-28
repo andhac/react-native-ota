@@ -215,6 +215,17 @@ with the flags given, after publishing.
 - Offer `--mandatory` with a release built with `--runtime 2.0.0` (by its id): `installFailed`, no
   `mandatory`.
 
+## 11. Usage reports
+
+The server prints each report on a `report:` line. Start from a fresh install.
+
+- Publish, **Sync**: `offered`, `download_started`, `downloaded` and `staged` arrive. The body has no
+  address, path or free text.
+- Reopen: `installed` and `confirmed` for that release.
+- Publish with `--throws`, **Sync**, then reopen three times: `rolled_back` arrives from the release
+  that runs again.
+- Publish, **Sync**, **Roll back to previous**, reopen: no `rolled_back`.
+
 ## Looking at logs
 
 Android:

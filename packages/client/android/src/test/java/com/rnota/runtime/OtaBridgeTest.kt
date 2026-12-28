@@ -44,6 +44,19 @@ class OtaBridgeTest {
     assertEquals(false, answer<Result<Boolean>> { bridge.rollbackToEmbedded(it) }.getOrThrow())
     assertEquals(false, answer<Result<Boolean>> { bridge.rollbackToPrevious(it) }.getOrThrow())
     assertNull(answer<Result<Map<String, Any?>?>> { bridge.currentRelease(it) }.getOrThrow())
+    assertNull(answer<Result<String?>> { bridge.readReports(it) }.getOrThrow())
+    assertEquals(false, answer<Result<Boolean>> { bridge.writeReports("{}", it) }.getOrThrow())
+  }
+
+  @Test
+  fun reports_areStoredInTheRuntimesDirectory() {
+    val runtime = runtime()
+    val bridge = OtaBridge({ runtime }, {})
+
+    assertEquals(true, answer<Result<Boolean>> { bridge.writeReports("{}", it) }.getOrThrow())
+
+    assertEquals("{}", answer<Result<String?>> { bridge.readReports(it) }.getOrThrow())
+    assertTrue(File(otaDir, "reports.json").isFile)
   }
 
   @Test

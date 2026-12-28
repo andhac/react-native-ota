@@ -34,6 +34,20 @@ final class OtaBridgeTests: XCTestCase {
     XCTAssertEqual(try (answer { bridge.rollbackToPrevious($0) }).get(), false)
     let current: OtaBridge.Answer? = try answer { bridge.currentRelease($0) }
     XCTAssertNil(current)
+    let stored: Result<String?, Error> = try answer { bridge.readReports($0) }
+    XCTAssertNil(try stored.get())
+    XCTAssertEqual(try (answer { bridge.writeReports("{}", done: $0) }).get(), false)
+  }
+
+  func testReportsAreStoredInTheRuntimesDirectory() throws {
+    let runtime = try runtime()
+    let bridge = OtaBridge(runtime: { runtime }, emit: { _ in })
+
+    XCTAssertEqual(try (answer { bridge.writeReports("{}", done: $0) }).get(), true)
+
+    let stored: Result<String?, Error> = try answer { bridge.readReports($0) }
+    XCTAssertEqual(try stored.get(), "{}")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: otaDir.appendingPathComponent("reports.json").path))
   }
 
   func testInstallPassesTheOfferOnUnchangedAndReportsTheResult() throws {

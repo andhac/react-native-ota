@@ -66,6 +66,19 @@ internal class RNOtaModule(
     }
   }
 
+  override fun readReports(promise: Promise) {
+    bridge.readReports { result ->
+      result.fold({ promise.resolve(it) }, { promise.reject(ERROR, it.message, it) })
+    }
+  }
+
+  override fun writeReports(
+    text: String?,
+    promise: Promise,
+  ) {
+    bridge.writeReports(text) { settle(promise, it) }
+  }
+
   override fun invalidate() {
     bridge.invalidate()
     super.invalidate()
