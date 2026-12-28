@@ -6,4 +6,6 @@ export const OTA_CONFIG = {
   serverUrl: 'http://127.0.0.1:8787',
   appId: 'rnota-example',
   channel: 'production',
+  // Usage reports, which the test server prints. Leave it out to send nothing.
+  reports: { url: 'http://127.0.0.1:8787/v1/device/events' },
 } as const;

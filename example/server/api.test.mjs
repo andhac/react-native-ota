@@ -47,7 +47,21 @@ const verifies = ({ manifest, signature }) =>
     Buffer.from(signature, 'base64'),
   );
 
+describe('POST /v1/device/events', () => {
+  it('takes a report', async () => {
+    const response = await fetch(`${origin}/v1/device/events`, { method: 'POST', body: '{}' });
+    expect(response.status).toBe(202);
+  });
+});
+
 describe('GET /v1/device/update', () => {
+  it('marks the release as the offer says', async () => {
+    sampleRelease(root, 'v2');
+    writeOffer(root, { offer: 'latest', mandatory: true, installMode: 'IMMEDIATE' });
+
+    expect((await check()).release).toMatchObject({ mandatory: true, install_mode: 'IMMEDIATE' });
+  });
+
   it('offers the newest release of the runtime version', async () => {
     expect(await check()).toEqual({ action: 'none' });
     sampleRelease(root, 'v2');

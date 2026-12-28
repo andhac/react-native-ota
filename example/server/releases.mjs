@@ -23,7 +23,13 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ASSET = /^(assets\/.+|raw\/[^/]+|drawable-(ldpi|[mh]dpi|x{1,3}hdpi|[1-9][0-9]*dpi)\/[^/]+)$/;
 
 /** What the server offers, until `offer.json` says otherwise. */
-export const DEFAULT_OFFER = { offer: 'latest', badSignature: false, bytesPerSecond: 0 };
+export const DEFAULT_OFFER = {
+  offer: 'latest',
+  badSignature: false,
+  bytesPerSecond: 0,
+  mandatory: false,
+  installMode: 'ON_NEXT_RESTART',
+};
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 

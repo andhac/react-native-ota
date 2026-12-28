@@ -100,6 +100,31 @@ final class OtaRuntimeTests: XCTestCase {
 
   // MARK: - Launch
 
+  func testReportsAreDisabledOnlyWhenTheBuildSaysSo() throws {
+    let key = OtaSettings.disableReports
+    XCTAssertFalse(try OtaSettings.reportsDisabled(settings()))
+    XCTAssertFalse(try OtaSettings.reportsDisabled(settings([key: "false"])))
+    XCTAssertTrue(try OtaSettings.reportsDisabled(settings([key: NSNumber(value: true)])))
+    XCTAssertTrue(try OtaSettings.reportsDisabled(settings([key: "true"])))
+    XCTAssertThrowsError(try OtaSettings.reportsDisabled(settings([key: "yes"])))
+  }
+
+  func testDisabledReportsDeleteAnEarlierBuildsAndUpdatesStillWork() throws {
+    try stage("rel-a", 1)
+    let kept = otaDir.appendingPathComponent("reports.json")
+    try Data("{}".utf8).write(to: kept)
+
+    let runtime = try XCTUnwrap(runtime(values: settings([OtaSettings.disableReports: "true"])))
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path))
+    XCTAssertThrowsError(try runtime.reports.read())
+    XCTAssertEqual(runtime.launchBundleURL()?.lastPathComponent, "bundle.hbc")
+  }
+
+  func testAWrongReportsSettingLeavesOtaOff() {
+    XCTAssertNil(runtime(values: settings([OtaSettings.disableReports: "no"])))
+  }
+
   func testLaunchWithNothingDownloadedUsesTheAppBundle() throws {
     XCTAssertNil(try XCTUnwrap(runtime()).launchBundleURL())
     XCTAssertEqual(log, [])
@@ -180,6 +205,28 @@ final class OtaRuntimeTests: XCTestCase {
 
   // MARK: - Helpers
 
+  func testABackgroundStartOpensNoAttemptUntilTheAppIsSeen() throws {
+    try stage("rel-a", 1)
+    let runtime = try XCTUnwrap(runtime(isBackground: { true }))
+    let watchdog = BootWatchdog(config: BootWatchdogConfig(otaDirectory: otaDir))
+
+    XCTAssertNotNil(runtime.launchBundleURL())
+    XCTAssertEqual(try watchdog.currentState().bootAttempt, 0)
+    runtime.becameVisible()
+
+    XCTAssertEqual(try watchdog.currentState().bootAttempt, 1)
+  }
+
+  func testStartsNotInTheBackgroundDropAReleaseThatNeverBecomesReady() throws {
+    try stage("rel-a", 1)
+
+    // Each start is a process of its own that ends with nothing shown or confirmed.
+    XCTAssertNotNil(try XCTUnwrap(runtime()).launchBundleURL())
+    XCTAssertNotNil(try XCTUnwrap(runtime()).launchBundleURL())
+
+    XCTAssertNil(try XCTUnwrap(runtime()).launchBundleURL())
+  }
+
   private func settings(_ changes: [String: Any] = [:]) -> [String: Any] {
     let base: [String: Any] = [
       OtaSettings.publicKeys: String(repeating: "ab", count: 32),
@@ -191,13 +238,15 @@ final class OtaRuntimeTests: XCTestCase {
   private func runtime(
     binaryVersion: String = "1.0+1",
     isDebugBuild: Bool = false,
-    values: [String: Any]? = nil
+    values: [String: Any]? = nil,
+    isBackground: @escaping () -> Bool = { false }
   ) -> OtaRuntime? {
     let environment = OtaEnvironment(
       otaDirectory: otaDir,
       binaryVersion: binaryVersion,
       isDebugBuild: isDebugBuild,
-      settings: values ?? settings()
+      settings: values ?? settings(),
+      isBackground: isBackground
     )
     return OtaRuntime.create(environment: { environment }, log: { log.append($0) })
   }

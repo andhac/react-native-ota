@@ -76,8 +76,23 @@ function respond(body: string, status = 200) {
 const updateBody = (fields: Record<string, unknown> = {}) =>
   JSON.stringify({ action: 'update', release: { ...release, ...fields } });
 
-function client(native: Spec | null, fetch: FetchLike = respond('{"action":"none"}')) {
-  const ota = createOtaClient({ native, platform: 'android', fetch });
+function fakeAppState() {
+  const listeners: ((state: string) => void)[] = [];
+  return {
+    listeners,
+    addEventListener(_type: 'change', listener: (state: string) => void) {
+      listeners.push(listener);
+    },
+    go: (state: string) => listeners.forEach((listener) => listener(state)),
+  };
+}
+
+function client(
+  native: Spec | null,
+  fetch: FetchLike = respond('{"action":"none"}'),
+  appState = fakeAppState(),
+) {
+  const ota = createOtaClient({ native, platform: 'android', fetch, appState });
   ota.configure(config);
   return ota;
 }
@@ -345,6 +360,7 @@ describe('checking for an update', () => {
       native: fakeNative().native,
       platform: 'ios',
       fetch: respond(''),
+      appState: fakeAppState(),
     });
     await expect(ota.checkForUpdate()).rejects.toThrow('configure');
   });
@@ -410,6 +426,7 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
     expect(mocks.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
       fetch.mock.invocationCallOrder[0]!,
@@ -454,7 +471,21 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
+  });
+
+  it('says when the release is required, and leaves the reload to the app', async () => {
+    const { native, mocks } = fakeNative();
+    const required = respond(updateBody({ mandatory: true }));
+
+    await expect(client(native, required).sync()).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: false,
+      mandatory: true,
+    });
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
   });
 
   it('reports why a release was not installed', async () => {
@@ -492,11 +523,17 @@ describe('sync', () => {
     const second = ota.sync();
     installing.resolve(result('STAGED'));
 
-    await expect(first).resolves.toEqual({ status: 'staged', releaseId: 'rel_1', applying: false });
+    await expect(first).resolves.toEqual({
+      status: 'staged',
+      releaseId: 'rel_1',
+      applying: false,
+      mandatory: false,
+    });
     await expect(second).resolves.toEqual({
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
     });
     expect(fetch).toHaveBeenCalledOnce();
     expect(native.install).toHaveBeenCalledOnce();
@@ -518,6 +555,7 @@ describe('sync', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: false,
+      mandatory: false,
       confirmError: 'Error: disk full',
     });
   });
@@ -543,7 +581,12 @@ describe('sync', () => {
   });
 
   it('needs configure() first', async () => {
-    const ota = createOtaClient({ native: null, platform: 'android', fetch: respond('{}') });
+    const ota = createOtaClient({
+      native: null,
+      platform: 'android',
+      fetch: respond('{}'),
+      appState: fakeAppState(),
+    });
 
     await expect(ota.sync()).rejects.toThrow('configure');
   });
@@ -565,6 +608,7 @@ describe('applying without a restart', () => {
       status: 'staged',
       releaseId: 'rel_1',
       applying: true,
+      mandatory: false,
     });
     expect(mocks.applyUpdate).toHaveBeenCalledOnce();
   });
@@ -617,5 +661,232 @@ describe('applying without a restart', () => {
 
     await expect(client(older.native).applyUpdate()).resolves.toBe(false);
     await expect(client(null).applyUpdate()).resolves.toBe(false);
+  });
+});
+
+describe('update rules', () => {
+  const offered = (changes: Partial<ReleaseOffer> = {}) => respond(updateBody(changes));
+  const onResume = () => offered({ install_mode: 'ON_NEXT_RESUME' });
+
+  /** Goes to the background for that long and comes back. */
+  async function away(appState: ReturnType<typeof fakeAppState>, seconds: number) {
+    appState.go('background');
+    vi.advanceTimersByTime(seconds * 1000);
+    appState.go('active');
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  it("follows the server's install mode", async () => {
+    const { native, mocks } = fakeNative();
+
+    await expect(
+      client(native, offered({ install_mode: 'IMMEDIATE' })).sync(),
+    ).resolves.toMatchObject({ status: 'staged', applying: true });
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("puts the app's install mode before the server's", async () => {
+    const { native, mocks } = fakeNative();
+    const ota = client(native, offered({ install_mode: 'IMMEDIATE' }));
+
+    await expect(ota.sync({ installMode: 'ON_NEXT_RESTART' })).resolves.toMatchObject({
+      applying: false,
+    });
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it('never reloads into a required release by itself, and leaves that to the app', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+    const ota = client(native, offered({ mandatory: true, install_mode: 'IMMEDIATE' }), appState);
+
+    for (const installMode of ['IMMEDIATE', 'ON_NEXT_RESUME'] as const) {
+      await expect(ota.sync({ installMode, applyNow: true })).resolves.toMatchObject({
+        applying: false,
+        mandatory: true,
+      });
+    }
+    await away(appState, 3600);
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+    await expect(ota.applyUpdate()).resolves.toBe(true);
+  });
+
+  it.each([true, false])(
+    'says staged again for a release still waiting (required %s)',
+    async (mandatory) => {
+      const install = vi
+        .fn(async () => result('ALREADY_PENDING'))
+        .mockImplementationOnce(async () => result('STAGED'));
+      const { native } = fakeNative({ install });
+      const ota = client(native, offered({ mandatory }));
+      const staged = { status: 'staged', releaseId: 'rel_1', applying: false, mandatory };
+
+      await expect(ota.sync()).resolves.toEqual(staged);
+      await expect(ota.sync()).resolves.toEqual(staged);
+      expect(install).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('applies on resume only after long enough in the background, and once', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+
+    await expect(client(native, onResume(), appState).sync()).resolves.toMatchObject({
+      applying: false,
+    });
+    appState.go('inactive');
+    appState.go('active');
+    await away(appState, 299);
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+
+    await away(appState, 300);
+    await away(appState, 300);
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('takes the minimum background time from the app', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+
+    await client(native, onResume(), appState).sync({ minimumBackgroundSeconds: 0 });
+    await away(appState, 0);
+
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('counts the time in the background from before the release was staged', async () => {
+    vi.useFakeTimers();
+    const installing = deferred<NativeInstallResult>();
+    const { native, mocks } = fakeNative({ install: vi.fn(() => installing.promise) });
+    const appState = fakeAppState();
+    const syncing = client(native, onResume(), appState).sync();
+
+    appState.go('background');
+    installing.resolve(result('STAGED'));
+    await syncing;
+    vi.advanceTimersByTime(300_000);
+    appState.go('active');
+
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+    expect(appState.listeners).toHaveLength(1);
+  });
+
+  it('holds an immediate reload until every critical section has ended', async () => {
+    const { native, mocks } = fakeNative();
+    const ota = client(native, offered({ install_mode: 'IMMEDIATE' }));
+    const first = ota.markCriticalSection();
+    const second = ota.markCriticalSection();
+
+    await expect(ota.sync()).resolves.toMatchObject({ status: 'staged', applying: false });
+    first();
+    first();
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+
+    second();
+    second();
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('refuses applyUpdate() in a critical section, and does not do it later', async () => {
+    const { native, mocks } = fakeNative();
+    const ota = client(native);
+    const done = ota.markCriticalSection();
+
+    await expect(ota.applyUpdate()).resolves.toBe(false);
+    done();
+
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+    await expect(ota.applyUpdate()).resolves.toBe(true);
+  });
+
+  it('skips a resume during a critical section and takes the next one', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+    const ota = client(native, onResume(), appState);
+    await ota.sync();
+
+    const done = ota.markCriticalSection();
+    await away(appState, 300);
+    done();
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+
+    await away(appState, 300);
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it.each(['rollbackToEmbedded', 'rollbackToPrevious'] as const)(
+    'owes no reload after %s',
+    async (retreat) => {
+      vi.useFakeTimers();
+      const { native, mocks } = fakeNative();
+      const appState = fakeAppState();
+      const ota = client(native, onResume(), appState);
+      await ota.sync();
+
+      await ota[retreat]();
+      await away(appState, 300);
+
+      expect(mocks.applyUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('owes no reload once a required release has taken the place of the waiting one', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+    const fetch = onResume();
+    const ota = client(native, fetch, appState);
+    await ota.sync();
+
+    fetch.mockImplementation(offered({ id: 'rel_2', mandatory: true }));
+    await ota.sync();
+    await away(appState, 300);
+
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it('owes no reload for a release that install() put in its place', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+    const ota = client(native, onResume(), appState);
+    await ota.sync();
+
+    await ota.install({ ...release, id: 'rel_2' });
+    await away(appState, 300);
+
+    expect(mocks.applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it('still owes the reload after a later run that staged nothing', async () => {
+    vi.useFakeTimers();
+    const { native, mocks } = fakeNative();
+    const appState = fakeAppState();
+    const fetch = onResume();
+    const ota = client(native, fetch, appState);
+    await ota.sync();
+
+    fetch.mockImplementation(async () => {
+      throw new TypeError('offline');
+    });
+    await expect(ota.sync()).resolves.toMatchObject({ status: 'checkFailed' });
+    await away(appState, 300);
+
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('keeps one call wanting it now above another waiting for the next resume', async () => {
+    const { native, mocks } = fakeNative();
+    const ota = client(native, onResume());
+    const done = ota.markCriticalSection();
+
+    await Promise.all([ota.sync({ applyNow: true }), ota.sync()]);
+    done();
+
+    expect(mocks.applyUpdate).toHaveBeenCalledOnce();
   });
 });

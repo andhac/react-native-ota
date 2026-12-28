@@ -64,6 +64,39 @@ export type DeviceUpdateResponse =
   | { readonly action: 'rollback'; readonly to_release: string }
   | { readonly action: 'update'; readonly release: ReleaseOffer };
 
+export type ReportEventType =
+  | 'offered'
+  | 'download_started'
+  | 'downloaded'
+  | 'verify_failed'
+  | 'staged'
+  | 'installed'
+  | 'confirmed'
+  | 'rolled_back';
+
+/**
+ * The body of a usage report, `POST /v1/device/events`. Answered with 202. A batch that is sent
+ * again keeps its `batch_id`, so that it is counted once.
+ */
+export interface ReportBatch {
+  readonly batch_id: string;
+  /** A random UUID of this installation, tied to nothing about the device or its user. */
+  readonly client_id: string;
+  readonly app_id: string;
+  readonly channel: string;
+  readonly platform: string;
+  readonly runtime_version: string;
+  readonly binary_version: string;
+  readonly events: readonly {
+    readonly type: ReportEventType;
+    readonly release_id: string;
+    /** How long before this request the event happened. */
+    readonly at_offset_ms: number;
+    /** An install code, or null. */
+    readonly detail: string | null;
+  }[];
+}
+
 /** Metadata about the release currently running on a device. */
 export interface ReleaseInfo {
   /** Placeholder — schema defined in later milestones. */

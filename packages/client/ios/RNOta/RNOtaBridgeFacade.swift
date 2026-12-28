@@ -57,6 +57,21 @@ public final class RNOtaBridgeFacade: NSObject {
     bridge.currentRelease { completion($0.map { $0 as NSDictionary }) }
   }
 
+  @objc(readReports:)
+  public func readReports(_ completion: @escaping (NSString?, NSError?) -> Void) {
+    bridge.readReports { result in
+      switch result {
+      case .success(let text): completion(text.map { $0 as NSString }, nil)
+      case .failure(let error): completion(nil, error as NSError)
+      }
+    }
+  }
+
+  @objc(writeReports:completion:)
+  public func writeReports(_ text: String?, completion: @escaping (Bool, NSError?) -> Void) {
+    bridge.writeReports(text) { Self.answer($0, completion) }
+  }
+
   @objc(invalidate)
   public func invalidate() {
     bridge.invalidate()

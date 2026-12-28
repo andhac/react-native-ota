@@ -113,6 +113,16 @@ final class OtaBridge: @unchecked Sendable {
     }
   }
 
+  /// Nil when nothing is stored, or OTA is off.
+  func readReports(_ done: @escaping (Result<String?, Error>) -> Void) {
+    control { [self] in done(Result { try runtime()?.reports.read() }) }
+  }
+
+  /// False when it was not stored. Nil deletes what is there.
+  func writeReports(_ text: String?, done: @escaping (Result<Bool, Error>) -> Void) {
+    control { [self] in done(Result { try runtime()?.reports.write(text) ?? false }) }
+  }
+
   /// The JavaScript instance is going away: nothing is emitted after this returns. An install keeps
   /// running; the next instance's request is refused until it ends.
   func invalidate() {

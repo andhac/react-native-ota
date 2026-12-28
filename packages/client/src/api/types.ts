@@ -5,6 +5,11 @@ export interface OtaConfig {
   readonly serverUrl: string;
   readonly appId: string;
   readonly channel: string;
+  /**
+   * Turns anonymous usage reports on and says where they go: https, or http to this machine. Left
+   * out, nothing is collected, and whatever an earlier start collected is deleted.
+   */
+  readonly reports?: { readonly url: string };
 }
 
 /** Why a check found nothing to act on, when the reason is not that the app is up to date. */
@@ -77,11 +82,21 @@ export interface InstallOptions {
   readonly signal?: CancelSignal;
 }
 
+/**
+ * When a staged release starts: at once, when the app comes back from the background, or at the next
+ * start.
+ */
+export type InstallMode = ReleaseOffer['install_mode'];
+
 export interface SyncOptions extends InstallOptions {
   /** Confirm the running release before anything else. Default true. */
   readonly notifyAppReady?: boolean;
-  /** Reload JavaScript at once when a release was staged. Default false: the next launch. */
+  /** Used instead of the release's `install_mode`. A required release ignores it. */
+  readonly installMode?: InstallMode;
+  /** Reload JavaScript at once, like `installMode: 'IMMEDIATE'`. `installMode` comes first. */
   readonly applyNow?: boolean;
+  /** For `ON_NEXT_RESUME`: how long the app must have been in the background. Default 300. */
+  readonly minimumBackgroundSeconds?: number;
 }
 
 export type SyncResult = {
@@ -91,9 +106,15 @@ export type SyncResult = {
   | { readonly status: 'upToDate' }
   /**
    * Verified and staged. With `applying`, JavaScript is about to reload into it; otherwise it
-   * runs at the next launch.
+   * runs at the next launch. With `mandatory`, the server marks the release as required: show the
+   * user that they have to update, and call `applyUpdate` when they agree.
    */
-  | { readonly status: 'staged'; readonly releaseId: string; readonly applying: boolean }
+  | {
+      readonly status: 'staged';
+      readonly releaseId: string;
+      readonly applying: boolean;
+      readonly mandatory: boolean;
+    }
   /** The server asks for a retreat. Nothing applies it: the app decides. */
   | { readonly status: 'rollbackRequested'; readonly toRelease: string }
   | { readonly status: 'checkFailed'; readonly failure: CheckFailure }

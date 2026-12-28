@@ -7,7 +7,7 @@ A bare React Native 0.89.1 app that wires `react-native-ota` as
 picture. **iOS:** the release build (arm64) has run on an iPhone 17 simulator with iOS 26.5, not on
 an iPhone. The [manual update tests](MANUAL_TESTS.md) 0 to 6 passed on both, with the local server
 below, before instant apply was added and the Android app moved to `RNOta.reactHost`. Since then,
-checks 6 to 8 have passed on the iOS simulator. On Android only a first launch has been run: it
+checks 6 to 10 have passed on the iOS simulator. On Android only a first launch has been run: it
 shows v1.
 
 Use **release builds**. A debug build never launches a downloaded bundle.
@@ -121,6 +121,8 @@ replaces the one before it.
 | A slow download, to cancel or to stop the server | `ota:offer -- latest --bytes-per-second 20000`                     |
 | A release that throws at start                   | `ota:publish -- ios --throws`                                      |
 | A release for another runtime version            | `ota:publish -- ios --runtime 2.0.0`, then `ota:offer -- <its id>` |
+| A required release                               | `ota:offer -- latest --mandatory`                                  |
+| Another install mode                             | `ota:offer -- latest --install-mode IMMEDIATE`                     |
 | What there is, and what is offered               | `ota:offer -- list`                                                |
 
 In full, for example:
@@ -128,6 +130,12 @@ In full, for example:
 ```bash
 npm run ota:offer -w react-native-ota-example -- latest --bytes-per-second 20000
 ```
+
+## Usage reports
+
+The app has [usage reports](../packages/client/docs/JS_API.md#usage-reports) on, and the server
+prints each one it receives on a `report:` line. Remove `reports` from
+[`src/otaConfig.ts`](src/otaConfig.ts) to send nothing.
 
 ## Signing
 

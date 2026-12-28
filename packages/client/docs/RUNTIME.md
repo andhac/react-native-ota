@@ -64,12 +64,12 @@ override func bundleURL() -> URL? {
 }
 ```
 
-| | Android | iOS |
-|---|---|---|
-| Asked | with `bundleFile`, once per process; with `reactHost`, at every load | at start and at every reload |
-| Update or retreat takes effect | next process start; with `reactHost`, also at a reload | next start or reload |
-| OTA directory | `noBackupFilesDir/ota` | `Application Support/ota`, excluded from backup |
-| Debug build | debuggable flag | `DEBUG` compile condition |
+|                                | Android                                                              | iOS                                             |
+| ------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------- |
+| Asked                          | with `bundleFile`, once per process; with `reactHost`, at every load | at start and at every reload                    |
+| Update or retreat takes effect | next process start; with `reactHost`, also at a reload               | next start or reload                            |
+| OTA directory                  | `noBackupFilesDir/ota`                                               | `Application Support/ota`, excluded from backup |
+| Debug build                    | debuggable flag                                                      | `DEBUG` compile condition                       |
 
 **Android processes.** OTA runs only in the app's main process (`applicationInfo.processName`, so a
 renamed one counts). Every process an app declares with `android:process` runs
@@ -81,19 +81,43 @@ off: a missed update can be installed later, a good release rolled back cannot.
 A debug build always gets null and records nothing. Android falls back to the given bundle when
 Metro is down, and a `notifyAppReady` from a Metro bundle must not confirm a downloaded one.
 
+## Background starts
+
+A start nobody can see opens no boot attempt, so that it cannot roll back a good release
+([BOOT_LIFECYCLE.md](BOOT_LIFECYCLE.md#background-starts)). A start is taken for one only when both
+of these hold as written; anything else, and any doubt, is counted.
+
+|         | A background start                                                                                                                                   | Counted from               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Android | no started activity, and `ActivityManager.getMyMemoryState` reports `FOREGROUND_SERVICE` (125), or from `SERVICE` (300) up to, not including, `GONE` | the first started activity |
+| iOS     | `applicationState` is `.background` **and** the process role is `TASK_NONUI_APPLICATION`, asked on the main thread                                   | `didBecomeActive`          |
+
+Each one is logged under `RNOta` as `background start`, with what the platform reported.
+
+`applicationState` is not enough on iOS: an app with scenes reads `.background` on every normal
+launch until it is active, which is after React Native has asked for the bundle. The role comes from
+`task_policy_get`. **Apple does not promise what a role means, and this has been seen on the iOS
+26.5 simulator only:** a normal launch reported the foreground role (1), a relaunch for a finished
+background download role 6. Before shipping, a real iPhone must show that a tap launch does not
+report role 6 ([manual test 9](../../../example/MANUAL_TESTS.md)). A background start that reports
+anything else is counted, as every start was before.
+
+App prewarming needs nothing: Apple says it suspends the process before any app code runs.
+
 ## Settings
 
 Android: `<meta-data>` in `<application>`. iOS: Info.plist. JavaScript cannot set them.
 
-| Android (`com.rnota.`…) | iOS (`RNOta`…) | Value |
-|---|---|---|
-| `publicKeys` | `PublicKeys` | required; Ed25519 keys, 64 hex digits each, comma separated (iOS also an array) |
-| `runtimeVersion` | `RuntimeVersion` | required; a string |
-| `maxPackageSizeMiB` | `MaxPackageSizeMiB` | default 200 |
-| `maxExtractedSizeMiB` | `MaxExtractedSizeMiB` | default 512 |
-| `freeSpaceReserveMiB` | `FreeSpaceReserveMiB` | default 50; 0 allowed |
-| `minimumSequence` | `MinimumSequence` | default none |
-| `allowInsecureHttp` | `AllowInsecureHttp` | default false |
+| Android (`com.rnota.`…) | iOS (`RNOta`…)        | Value                                                                            |
+| ----------------------- | --------------------- | -------------------------------------------------------------------------------- |
+| `publicKeys`            | `PublicKeys`          | required; Ed25519 keys, 64 hex digits each, comma separated (iOS also an array)  |
+| `runtimeVersion`        | `RuntimeVersion`      | required; a string                                                               |
+| `maxPackageSizeMiB`     | `MaxPackageSizeMiB`   | default 200                                                                      |
+| `maxExtractedSizeMiB`   | `MaxExtractedSizeMiB` | default 512                                                                      |
+| `freeSpaceReserveMiB`   | `FreeSpaceReserveMiB` | default 50; 0 allowed                                                            |
+| `minimumSequence`       | `MinimumSequence`     | default none                                                                     |
+| `allowInsecureHttp`     | `AllowInsecureHttp`   | default false                                                                    |
+| `disableReports`        | `DisableReports`      | default false; true: no [usage reports](JS_API.md#usage-reports) from this build |
 
 ```xml
 <meta-data android:name="com.rnota.publicKeys" android:value="@string/rnota_public_keys" />
@@ -122,8 +146,10 @@ the whole configuration.
 
 ## Known limits
 
-- **To settle before production:** a background start that creates the React host but never calls
-  `notifyAppReady` counts as a failed attempt. Two in a row would roll back a good release.
+- **Background starts:** the iOS detection has been run on the simulator only. Some starts that nobody sees are still counted: a Samsung phone opens a freshly
+  installed app on a hidden screen for a moment and stops it, which looks like a normal start (seen
+  only after a fresh install, when nothing is downloaded yet). Closing the app twice before it says
+  ready still counts too. A release that fails only in background starts is not rolled back by them.
 - The [manual update tests](../../../example/MANUAL_TESTS.md) passed in release builds on an Android
   phone and on the iOS simulator: install and start; a release that throws was rolled back on the
   third launch and then refused; rollback to the previous release and to the embedded bundle; a bad

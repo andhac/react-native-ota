@@ -165,7 +165,7 @@ The resolver contract is therefore: **may be called once per process or once per
 ### M8 — Telemetry & Analytics Client
 
 - **Purpose:** give release managers the deployment funnel (offered → downloaded → installed → confirmed → rolled back) without compromising privacy.
-- **Responsibilities:** queue events durably (survive offline for days — offline requirement); batch + retry to the ingestion API; attach anonymous stable `clientId` (random UUID at first run — never a hardware ID), release id, binary/runtime versions; expose opt-out and a "no telemetry" build flag (open-source requirement: the library must be fully functional with telemetry disabled).
+- **Responsibilities:** queue events durably (survive offline for days — offline requirement); batch + retry to the ingestion API; attach a random anonymous `clientId` (never a hardware ID), release id, binary/runtime versions. **Off until the app turns it on** (`configure({ reports: { url } })`); turning it off deletes the queue and the `clientId`. A native build setting (`com.rnota.disableReports` / `RNOtaDisableReports`) switches it off for a binary whatever its JavaScript says. The library must be fully functional with telemetry off (open-source requirement).
 - **Inputs:** events from M3/M5/M6; resolution records from M1.
 - **Outputs:** batched POSTs to M12; local ring buffer (bounded, self-pruning).
 - **Dependencies:** M12's API contract; storage for the queue.
@@ -440,7 +440,8 @@ Headers: Cache-Control: public, max-age=60 · ETag on (channel_release, bucket-d
 Errors: 400 malformed · 404 unknown app/channel · 429 backoff hint
 
 POST /v1/device/events                      # M8 batches
-{ "batch_id": "<uuid>", "client_id": "<uuid>", "events": [ {type, release_id, at_offset_ms, detail}… ] }
+{ "batch_id": "<uuid>", "client_id": "<uuid>", "app_id": "…", "channel": "…", "platform": "…",
+  "runtime_version": "…", "binary_version": "…", "events": [ {type, release_id, at_offset_ms, detail}… ] }
 202 always (idempotent by batch_id; never block a device on telemetry)
 ```
 

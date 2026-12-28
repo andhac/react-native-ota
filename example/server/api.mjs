@@ -15,6 +15,7 @@ const LOOPBACK = /^(127\.0\.0\.1|localhost)(:[0-9]+)?$/;
 const PACKAGE_PATH =
   /^\/v1\/packages\/(android|ios)\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})\/package\.zip$/;
 const THROTTLE_TICK = 100;
+const MAX_REPORT = 64 * 1024;
 
 function sendJson(response, status, body) {
   const bytes = Buffer.from(JSON.stringify(body));
@@ -41,7 +42,7 @@ export function answerCheck(root, query, origin) {
   const none = { action: 'none' };
   if (query.get('app_id') !== APP_ID || query.get('channel') !== CHANNEL) return none;
 
-  const { offer, badSignature, toRelease } = readOffer(root);
+  const { offer, badSignature, toRelease, mandatory, installMode } = readOffer(root);
   if (offer === 'none') return none;
   if (offer === 'rollback') return { action: 'rollback', to_release: toRelease };
 
@@ -60,8 +61,8 @@ export function answerCheck(root, query, origin) {
     release: {
       id: release.id,
       runtime_version: release.runtimeVersion,
-      mandatory: false,
-      install_mode: 'ON_NEXT_RESTART',
+      mandatory,
+      install_mode: installMode,
       package: { url: `${origin}/v1/packages/${platform}/${release.id}/package.zip` },
       manifest: read('manifest.json'),
       signature: badSignature ? spoil(signature) : signature,
@@ -128,6 +129,21 @@ function sendPackage(root, request, response, platform, id) {
   createReadStream(file, { start, end }).pipe(response);
 }
 
+/** Prints a usage report and says it was taken. */
+function takeReport(request, response, log) {
+  const chunks = [];
+  let size = 0;
+  request.on('data', (chunk) => {
+    size += chunk.length;
+    if (size <= MAX_REPORT) chunks.push(chunk);
+  });
+  request.on('end', () => {
+    if (size > MAX_REPORT) return sendJson(response, 413, { error: 'too large' });
+    log(`report: ${Buffer.concat(chunks).toString('utf8')}`);
+    return sendJson(response, 202, {});
+  });
+}
+
 export function createUpdateServer({ root, log = console.log }) {
   return createServer((request, response) => {
     const { range, 'if-range': ifRange, host = '' } = request.headers;
@@ -137,6 +153,9 @@ export function createUpdateServer({ root, log = console.log }) {
       log(`${new Date().toISOString()} ${line} -> ${response.statusCode}${cut}`);
     });
     try {
+      if (request.method === 'POST' && request.url === '/v1/device/events') {
+        return takeReport(request, response, log);
+      }
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return sendJson(response, 405, { error: 'GET or HEAD only' });
       }

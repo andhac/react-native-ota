@@ -9,6 +9,7 @@ import com.rnota.installer.ReleaseOffer
 import com.rnota.store.BundleStore
 import com.rnota.store.BundleStoreConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -44,6 +45,32 @@ class OtaBridgeTest {
     assertEquals(false, answer<Result<Boolean>> { bridge.rollbackToEmbedded(it) }.getOrThrow())
     assertEquals(false, answer<Result<Boolean>> { bridge.rollbackToPrevious(it) }.getOrThrow())
     assertNull(answer<Result<Map<String, Any?>?>> { bridge.currentRelease(it) }.getOrThrow())
+    assertNull(answer<Result<String?>> { bridge.readReports(it) }.getOrThrow())
+    assertEquals(false, answer<Result<Boolean>> { bridge.writeReports("{}", it) }.getOrThrow())
+  }
+
+  @Test
+  fun reports_areStoredInTheRuntimesDirectory() {
+    val runtime = runtime()
+    val bridge = OtaBridge({ runtime }, {})
+
+    assertEquals(true, answer<Result<Boolean>> { bridge.writeReports("{}", it) }.getOrThrow())
+
+    assertEquals("{}", answer<Result<String?>> { bridge.readReports(it) }.getOrThrow())
+    assertTrue(File(otaDir, "reports.json").isFile)
+  }
+
+  @Test
+  fun reportsDisabledInTheBuild_cannotBeReadOrStored_andUpdatesStillAnswer() {
+    val runtime = runtime(OtaSettings.DISABLE_REPORTS to "true")
+    val bridge = OtaBridge({ runtime }, {})
+
+    assertEquals(false, answer<Result<Boolean>> { bridge.writeReports("{}", it) }.getOrThrow())
+    assertTrue(answer<Result<String?>> { bridge.readReports(it) }.isFailure)
+
+    assertFalse(File(otaDir, "reports.json").exists())
+    assertTrue(answer<Result<Map<String, Any?>?>> { bridge.currentRelease(it) }.getOrThrow() != null)
+    assertTrue(answer<Result<Boolean>> { bridge.rollbackToEmbedded(it) }.isSuccess)
   }
 
   @Test
@@ -323,13 +350,13 @@ class OtaBridgeTest {
     val value: T,
   )
 
-  private fun runtime(): OtaRuntime {
+  private fun runtime(vararg more: Pair<String, Any?>): OtaRuntime {
     val environment =
       OtaEnvironment(
         otaDir,
         "1.0+1",
         false,
-        mapOf(OtaSettings.PUBLIC_KEYS to "ab".repeat(32), OtaSettings.RUNTIME_VERSION to "1.0.0"),
+        mapOf<String, Any?>(OtaSettings.PUBLIC_KEYS to "ab".repeat(32), OtaSettings.RUNTIME_VERSION to "1.0.0") + more,
         "com.example",
         "com.example",
       )
