@@ -19,7 +19,9 @@ Apps do not do this themselves: the [Runtime](RUNTIME.md) keeps this contract.
 2. Send that instance's `notifyAppReady` to the **same** coordinator object, with the
    `launchCount` read while the instance runs. Every `prepareLaunch` raises it, and a smaller one is
    refused, so an instance that is being reloaded cannot confirm the release that replaces it.
-3. Configure the Bundle Store with the running binary's version (`installedBinaryVersion`).
+3. Pass an `isBackground` answer to `prepareLaunch`, true only when nobody can see the app, and
+   call `becameVisible()` whenever the app comes on screen. See [Background starts](#background-starts).
+4. Configure the Bundle Store with the running binary's version (`installedBinaryVersion`).
    Without it, store-binary updates are not detected.
 
 ---
@@ -34,6 +36,7 @@ Apps do not do this themselves: the [Runtime](RUNTIME.md) keeps this contract.
 5. resolver.resolve()
 6. OTA only: watchdog.beginBoot(slot)   // recorded before the path is returned
      rollback required → roll back, resolve again, record the restored slot
+     background start  → record nothing; becameVisible() does it
 ```
 
 It never throws. On Android that includes `LinkageError`, which is what a class or method missing
@@ -52,10 +55,25 @@ from an old Android version raises; other errors, such as `OutOfMemoryError`, st
 A newly promoted slot starts with zero failures, because `boot.json` records which slot its
 counters belong to (`bootSlot`). Staging the slot that is already active only clears `pendingSlot`.
 
+## Background starts
+
+A service, a broadcast, a job or an iOS background launch can start JavaScript with nothing on
+screen, and the process may end before `notifyAppReady`. Counted, two of those would roll back a good
+release. So only starts that can be seen are counted: when in doubt, a start counts.
+
+- A background start loads the same bundle. Recovery, a rollback that is already due and the
+  promotion of a staged release happen as usual, but no boot attempt is opened.
+- `notifyAppReady` writes nothing and returns false; that it was called is remembered.
+- `becameVisible()` opens the attempt. If `notifyAppReady` had been called it confirms at once,
+  unless opening the attempt has just made a rollback due.
+- An earlier counted start that never confirmed is still counted, once, by the next attempt.
+- After an explicit rollback the running release is off trial, and `becameVisible()` records nothing.
+
 ## `notifyAppReady()`
 
 Confirms the slot this coordinator launched. It returns `false` and writes nothing after an
-embedded launch, or when a rollback has happened since the launch. It throws if the
+embedded launch, for a background start that has not been seen, or when a rollback has happened
+since the launch. It throws if the
 confirmation cannot be written.
 
 ## Retreats and staging

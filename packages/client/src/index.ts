@@ -1,5 +1,5 @@
 /** Public JavaScript entry for `react-native-ota` (M9). See docs/JS_API.md. */
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { createOtaClient } from './api/client.ts';
 import NativeRNOta from './native/NativeRNOta.ts';
@@ -14,4 +14,5 @@ export const OtaClient = createOtaClient({
   native: NativeRNOta ?? null,
   platform: Platform.OS,
   fetch: (url, init) => fetch(url, init),
+  appState: AppState,
 });

@@ -16,6 +16,7 @@ export default function App() {
   const [installing, setInstalling] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const [endSection, setEndSection] = useState<(() => void) | null>(null);
 
   const say = useCallback((line: string) => {
     console.log(`[example] ${line}`);
@@ -99,6 +100,17 @@ export default function App() {
     await refresh();
   };
 
+  const toggleSection = () => {
+    if (endSection === null) {
+      const done = OtaClient.markCriticalSection();
+      setEndSection(() => done);
+    } else {
+      endSection();
+      setEndSection(null);
+    }
+    say(`critical section: ${endSection === null ? 'open' : 'ended'}`);
+  };
+
   const apply = async () => {
     say(`applyUpdate: ${await OtaClient.applyUpdate()}`);
   };
@@ -132,6 +144,10 @@ export default function App() {
             <Button title="Sync twice" onPress={() => run('sync', () => sync(2))} />
             <Button title="Sync and apply" onPress={() => run('sync', () => sync(1, true))} />
             <Button title="Apply now" onPress={() => run('apply', apply)} />
+            <Button
+              title={endSection === null ? 'Start critical section' : 'End critical section'}
+              onPress={toggleSection}
+            />
             <Button
               title={offer === null ? 'Install' : `Install ${offer.id}`}
               disabled={offer === null || installing}

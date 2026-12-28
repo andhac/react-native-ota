@@ -21,6 +21,11 @@ internal class OtaEnvironment(
   val processName: String?,
   /** The app's main process: the package name, unless the app renamed it. */
   val mainProcessName: String,
+  /**
+   * True only when this start is certainly in the background. Asked for each JavaScript instance;
+   * a platform that cannot tell answers false, and the start is counted.
+   */
+  val isBackground: () -> Boolean = { false },
 )
 
 /**
@@ -33,6 +38,7 @@ internal class OtaRuntime private constructor(
   /** As the platform reports it, without the runtime version the store remembers with it. */
   val binaryVersion: String,
   private val isDebugBuild: Boolean,
+  private val isBackground: () -> Boolean,
   private val log: (String) -> Unit,
 ) {
   /** Created on first use, which also cleans up after interrupted installs. */
@@ -46,8 +52,14 @@ internal class OtaRuntime private constructor(
     // Debug builds load from Metro, and a notifyAppReady from there must not confirm a slot.
     if (isDebugBuild) return null
     return guarded(log, "launch") {
-      coordinator.prepareLaunch().takeIf { it.source == BundleSource.OTA }?.bundlePath
+      coordinator.prepareLaunch(isBackground).takeIf { it.source == BundleSource.OTA }?.bundlePath
     }
+  }
+
+  /** The app came on screen: see [BootCoordinator.becameVisible]. Never throws. */
+  fun becameVisible() {
+    if (isDebugBuild) return
+    guarded(log, "visible") { coordinator.becameVisible() }
   }
 
   /** [launchBundlePath] for a host that reads the path once per process, as Android does. */
@@ -78,7 +90,14 @@ internal class OtaRuntime private constructor(
         // Prepares the directory. A failure here is met again, and handled, by whoever needs it.
         guarded(log, "store") { store.initialize() }
         val watchdog = BootWatchdog(BootWatchdogConfig(app.otaDirectory))
-        OtaRuntime(config, BootCoordinator(store, watchdog), app.binaryVersion, app.isDebugBuild, log)
+        OtaRuntime(
+          config,
+          BootCoordinator(store, watchdog),
+          app.binaryVersion,
+          app.isDebugBuild,
+          app.isBackground,
+          log,
+        )
       }
 
     /**

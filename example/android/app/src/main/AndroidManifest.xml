@@ -26,5 +26,14 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <!-- Test hooks. Only the system and adb may start them. -->
+      <service
+        android:name=".BackgroundStartService"
+        android:exported="true"
+        android:permission="android.permission.DUMP" />
+      <receiver
+        android:name=".BackgroundStartReceiver"
+        android:exported="true"
+        android:permission="android.permission.DUMP" />
     </application>
 </manifest>
