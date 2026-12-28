@@ -15,8 +15,17 @@ class StartVisibilityTest {
   }
 
   @Test
+  fun aForegroundServiceWithNoScreen_isInTheBackground() {
+    assertTrue(visibility.isBackground(125))
+
+    visibility.activityStarted()
+
+    assertFalse(visibility.isBackground(125))
+  }
+
+  @Test
   fun anythingElse_isNot() {
-    for (importance in listOf(0, 100, 125, 200, 230, 1000)) {
+    for (importance in listOf(0, 100, 124, 126, 200, 230, 299, 1000)) {
       assertFalse("$importance", visibility.isBackground(importance))
     }
   }
