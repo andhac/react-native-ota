@@ -188,14 +188,24 @@ during it makes iOS start the app again, unseen.
 With `--throws` at step 1, the app crashes unseen at step 5. Then open it three times: the first two
 crash, the third shows the release from before.
 
-**Android phone** (not run yet). Close the app, then start it with nothing on screen:
+**Android phone** (run on a Samsung, Android 17). A plain background start, as a push message makes one:
+
+1. Publish, **Sync**: the release is `pending`. Close the app.
+2. Start it with nothing on screen, three times, closing it after each:
+
+   ```bash
+   adb shell am broadcast --include-stopped-packages -n com.rnota.example/.BackgroundStartReceiver
+   ```
+
+3. Open the app: the new release, confirmed. Had those starts counted, it would be gone.
+
+The log shows `background start (importance …)` for each, and an ordinary launch logs none. Then the
+same with a foreground service (importance 125), closing the app within ten seconds, before Android
+ends it for never showing its notification:
 
 ```bash
-adb shell am startservice -n com.rnota.example/.BackgroundStartService
+adb shell am start-foreground-service -n com.rnota.example/.BackgroundStartService
 ```
-
-The log shows `background start (importance …)`. Open the app: it confirms. An ordinary launch logs
-no `background start`.
 
 **Real iPhone** (not run; required before shipping). Open the app from its icon, several times, also
 right after a restart of the phone. The log must never show `background start`.

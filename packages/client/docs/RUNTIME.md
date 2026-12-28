@@ -87,10 +87,10 @@ A start nobody can see opens no boot attempt, so that it cannot roll back a good
 ([BOOT_LIFECYCLE.md](BOOT_LIFECYCLE.md#background-starts)). A start is taken for one only when both
 of these hold as written; anything else, and any doubt, is counted.
 
-|         | A background start                                                                                                                  | Counted from               |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Android | no started activity, and `ActivityManager.getMyMemoryState` reports an importance from `SERVICE` (300) up to, not including, `GONE` | the first started activity |
-| iOS     | `applicationState` is `.background` **and** the process role is `TASK_NONUI_APPLICATION`, asked on the main thread                  | `didBecomeActive`          |
+|         | A background start                                                                                                                                   | Counted from               |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Android | no started activity, and `ActivityManager.getMyMemoryState` reports `FOREGROUND_SERVICE` (125), or from `SERVICE` (300) up to, not including, `GONE` | the first started activity |
+| iOS     | `applicationState` is `.background` **and** the process role is `TASK_NONUI_APPLICATION`, asked on the main thread                                   | `didBecomeActive`          |
 
 Each one is logged under `RNOta` as `background start`, with what the platform reported.
 
@@ -146,8 +146,7 @@ the whole configuration.
 
 ## Known limits
 
-- **Background starts:** the Android detection has not been run on a device, and the iOS one on the
-  simulator only. Some starts that nobody sees are still counted: a Samsung phone opens a freshly
+- **Background starts:** the iOS detection has been run on the simulator only. Some starts that nobody sees are still counted: a Samsung phone opens a freshly
   installed app on a hidden screen for a moment and stops it, which looks like a normal start (seen
   only after a fresh install, when nothing is downloaded yet). Closing the app twice before it says
   ready still counts too. A release that fails only in background starts is not rolled back by them.

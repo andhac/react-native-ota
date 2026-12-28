@@ -5,8 +5,9 @@ import android.content.Intent
 import android.os.IBinder
 
 /**
- * A test hook: starts JavaScript with nothing on screen.
- * `adb shell am startservice -n com.rnota.example/.BackgroundStartService`
+ * A test hook: starts JavaScript with nothing on screen, as a foreground service does. It never
+ * shows its notification, so end it within ten seconds or Android ends it as a crash:
+ * `adb shell am start-foreground-service -n com.rnota.example/.BackgroundStartService`
  */
 class BackgroundStartService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
